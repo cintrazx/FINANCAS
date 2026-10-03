@@ -332,7 +332,17 @@ input:disabled{opacity:.6;}
 .cmp-table td{padding:8px 3px;text-align:right;font-family:var(--mono);border-top:1px solid var(--border);color:var(--text2);}
 .hist-busca{margin-bottom:12px;}
 .cmp-table td.pos{color:var(--green);}.cmp-table td.neg{color:var(--red);}
-.lim-sub{font-size:10px;color:var(--text3);margin:-6px 0 9px 98px;}
+.lim-sub{font-size:10px;color:var(--text3);margin:-4px 0 9px 116px;}
+.bar-row.click{cursor:pointer;border-radius:6px;margin-left:-6px;margin-right:-6px;padding:4px 6px;margin-bottom:5px;}
+.bar-row.click:hover{background:var(--surface2);}
+.bar-row.click.aberta{background:var(--surface2);}
+.bar-chev{color:var(--text3);font-size:14px;width:10px;flex-shrink:0;transition:transform .15s;display:inline-block;text-align:center;}
+.bar-row.aberta .bar-chev{transform:rotate(90deg);color:var(--text);}
+.cat-det{background:var(--surface2);border-radius:var(--radius-sm);padding:4px 12px 10px;margin:-2px 0 12px;}
+.cat-det-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--border);}
+.cat-det-row .nm{font-size:13px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.cat-det-row .v{font-family:var(--mono);font-size:13px;color:var(--text);flex-shrink:0;}
+.cat-det-foot{font-size:11px;color:var(--text3);padding-top:9px;line-height:1.6;}
 
 /* SIMULADOR */
 .sim-toggle{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px;background:none;border:none;padding:0;color:var(--text);font-family:var(--font);font-size:15px;font-weight:600;cursor:pointer;text-align:left;}
@@ -1465,6 +1475,59 @@ function deletar(id){
 }
 
 // ===== ANÁLISE =====
+// ===== DETALHE DA CATEGORIA (Análise) =====
+let anCatAberta=null;  // 'g|Categoria' ou 'e|Origem'
+function toggleCatAnalise(t,cat){const k=t+'|'+cat;anCatAberta=anCatAberta===k?null:k;renderAnalise();}
+function itensCategoriaMes(t,cat,mes){
+  const out=[];
+  if(t==='g'){
+    dados.forEach(x=>{
+      if(x.tipo!=='gasto'||x.cat!==cat||mesGasto(x)!==mes)return;
+      const tag=x.dataPgto?`pago em ${x.dataPgto}`:(x.cluster&&x.cluster!==mesKey(x.data)?`compra de ${mesLabel(mesKey(x.data))}`:'');
+      out.push({desc:x.desc||x.cat,valor:x.valor,sub:x.data,tag,ord:strToDate(x.data).getTime(),rec:false});
+    });
+    getParcelasMes(mes).filter(p=>p.cat===cat).forEach(p=>{
+      const n=diffMonths(mesKeyFromMY(p.inicio),mes)+1;
+      out.push({desc:p.nome,valor:p.valorParcela,sub:`parcela ${n} de ${p.qtd}`,tag:'parcela',rec:true});
+    });
+    getFixosMes(mes).filter(f=>f.cat===cat).forEach(f=>out.push({desc:f.nome,valor:f.valor,sub:'todo mês',tag:'fixo',rec:true}));
+  }else{
+    dados.forEach(x=>{
+      if(x.tipo!=='entrada'||x.cat!==cat||getMesEfetivo(x)!==mes)return;
+      out.push({desc:x.desc||x.cat,valor:x.valor,sub:x.data,tag:x.cluster&&x.cluster!==mesKey(x.data)?`de ${mesLabel(mesKey(x.data))}`:'',ord:strToDate(x.data).getTime(),rec:false});
+    });
+  }
+  // fixos e parcelas primeiro (maior valor primeiro), depois lançamentos do mais recente ao mais antigo
+  return out.sort((a,b)=>(b.rec-a.rec)||(a.rec?b.valor-a.valor:b.ord-a.ord));
+}
+function detalheCategoria(t,cat,mes,total,totalTipo){
+  const it=itensCategoriaMes(t,cat,mes);
+  const ant=itensCategoriaMes(t,cat,addMonths(mes,-1)).reduce((s,x)=>s+x.valor,0);
+  const dif=ant>0?(total-ant)/ant*100:null;
+  const corTag={fixo:'badge-blue',parcela:'badge-amber'};
+  let comp='';
+  if(ant>0)comp=` · ${mesLabel(addMonths(mes,-1))}: ${fmt(ant)} <span class="${dif>0.5?(t==='g'?'neg':'pos'):dif<-0.5?(t==='g'?'pos':'neg'):''}">(${Math.abs(dif)<0.5?'igual':(dif>0?'▲ ':'▼ ')+Math.abs(Math.round(dif))+'%'})</span>`;
+  else comp=` · nada em ${mesLabel(addMonths(mes,-1))}`;
+  return`<div class="cat-det">
+    ${it.map(x=>`<div class="cat-det-row">
+      <div style="min-width:0;"><div class="nm">${esc(x.desc)}</div>
+        <div class="item-sub">${esc(x.sub)}${x.tag?` · <span class="badge ${corTag[x.tag]||'badge-neutral'}">${esc(x.tag)}</span>`:''}</div></div>
+      <span class="v">${fmt(x.valor)}</span>
+    </div>`).join('')}
+    <div class="cat-det-foot">${it.length} ${it.length===1?'item':'itens'} · ${totalTipo>0?Math.round(total/totalTipo*100):0}% ${t==='g'?'dos gastos':'das entradas'} do mês${comp}</div>
+  </div>`;
+}
+// pctBar = largura da barra (0–100); val = valor real da categoria
+function linhaCategoria(t,cat,val,pctBar,cor,mes,totalTipo,extra){
+  const k=t+'|'+cat,aberta=anCatAberta===k;
+  return`<div class="bar-row click${aberta?' aberta':''}" role="button" tabindex="0" data-t="${t}" data-c="${esc(cat)}" onclick="toggleCatAnalise(this.dataset.t,this.dataset.c)" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" title="Ver o que compõe ${esc(cat)}">
+      <span class="bar-chev">›</span>
+      <span class="bar-label">${esc(cat)}</span>
+      <div class="bar-track"><div class="bar-fill" style="width:${Math.max(0,Math.min(100,Math.round(pctBar)))}%;background:${cor};"></div></div>
+      <span class="bar-val">${fmt(val)}</span>
+    </div>${extra||''}${aberta?detalheCategoria(t,cat,mes,val,totalTipo):''}`;
+}
+
 function renderAnalise(){
   const mes=document.getElementById('sel-mes-analise').value;
   const itens=dados.filter(x=>getMesEfetivo(x)===mes);
@@ -1550,32 +1613,16 @@ function renderAnalise(){
     ${invHtml}
     <div class="card a-r">
       <div class="card-title">Gastos por categoria</div>
-      ${sortedG.length?sortedG.map(([cat,val])=>{
+      ${sortedG.length?`<div class="item-sub" style="margin:-6px 0 8px;">Toque numa categoria para ver o que compõe o valor</div>`+sortedG.map(([cat,val])=>{
         const lim=lims[cat];
-        if(!lim)return`
-        <div class="bar-row">
-          <span class="bar-label">${cat}</span>
-          <div class="bar-track"><div class="bar-fill" style="width:${Math.round(val/maxG*100)}%;background:var(--red);"></div></div>
-          <span class="bar-val">${fmt(val)}</span>
-        </div>`;
+        if(!lim)return linhaCategoria('g',cat,val,val/maxG*100,'var(--red)',mes,totalGcomPar);
         const pl=val/lim*100,cor=pl>100?'red':pl>=80?'amber':'green';
-        return`
-        <div class="bar-row">
-          <span class="bar-label">${cat}</span>
-          <div class="bar-track"><div class="bar-fill" style="width:${Math.min(100,Math.round(pl))}%;background:var(--${cor});"></div></div>
-          <span class="bar-val">${fmt(val)}</span>
-        </div>
-        <div class="lim-sub">${pl>100?'🔴 Passou do':pl>=80?'⚠️ Perto do':'Dentro do'} limite · ${fmtS(val)} de ${fmtS(lim)} (${Math.round(pl)}%)</div>`;
+        return linhaCategoria('g',cat,val,pl,`var(--${cor})`,mes,totalGcomPar,`<div class="lim-sub">${pl>100?'🔴 Passou do':pl>=80?'⚠️ Perto do':'Dentro do'} limite · ${fmtS(val)} de ${fmtS(lim)} (${Math.round(pl)}%)</div>`);
       }).join(''):'<div class="empty" style="padding:10px 0;">Sem gastos.</div>'}
     </div>
     <div class="card a-r" style="margin-top:12px;">
       <div class="card-title">Entradas por origem</div>
-      ${sortedE.length?sortedE.map(([cat,val])=>`
-        <div class="bar-row">
-          <span class="bar-label">${cat}</span>
-          <div class="bar-track"><div class="bar-fill" style="width:${Math.round(val/maxE*100)}%;background:var(--green);"></div></div>
-          <span class="bar-val">${fmt(val)}</span>
-        </div>`).join(''):'<div class="empty" style="padding:10px 0;">Sem entradas.</div>'}
+      ${sortedE.length?sortedE.map(([cat,val])=>linhaCategoria('e',cat,val,val/maxE*100,'var(--green)',mes,totalE)).join(''):'<div class="empty" style="padding:10px 0;">Sem entradas.</div>'}
     </div>
     ${renderGastosDiferidos(mes)}`;
 }
