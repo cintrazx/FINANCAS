@@ -1903,7 +1903,7 @@ function compSelPat(m){compPatSel=m;renderComparativo();}
 function compRange(periodo){
   const ms=[];
   dados.forEach(x=>{ms.push(getMesEfetivo(x));if(x.dataPgto)ms.push(mesKey(x.dataPgto));});
-  todosAportes().forEach(a=>ms.push(mesKey(a.data)));
+  todosAportes().filter(a=>!a.ehSaldo).forEach(a=>ms.push(mesKey(a.data)));
   let end=curMes();dados.forEach(x=>{const m=getMesEfetivo(x);if(m>end)end=m;});
   let start=end;ms.forEach(m=>{if(m<start)start=m;});
   if(periodo>0){const s0=addMonths(end,-(periodo-1));if(s0>start)start=s0;}
@@ -2061,8 +2061,8 @@ function renderComparativo(){
   const S=k=>rows.reduce((s,r)=>s+r[k],0);
   const sumE=S('e'),sumCons=S('consumo'),sumInv=S('investido'),sumSaldo=S('saldo');
   const taxa=sumE>0?(sumE-sumCons)/sumE*100:null;
-  const patrimonio=investimentos.reduce((s,a)=>s+valorAtualDe(a),0);
-  const aportadoTot=investimentos.reduce((s,a)=>s+totalAportado(a),0);
+  const patrimonio=invReais().reduce((s,a)=>s+valorAtualDe(a),0);
+  const aportadoTot=invReais().reduce((s,a)=>s+totalAportado(a),0);
   const rentPat=aportadoTot>0?(patrimonio-aportadoTot)/aportadoTot*100:null;
   const perLbl=n===1?'só 1 mês de dados':compPeriodo?`últimos ${n} meses`:`${n} meses`;
 
@@ -2144,7 +2144,7 @@ function renderComparativo(){
   }
 
   // 4) evolução do patrimônio investido
-  const aps=todosAportes();
+  const aps=todosAportes().filter(ap=>!ap.ehSaldo);
   if(aps.length){
     let base=aps.filter(a=>mesKey(a.data)<meses[0]).reduce((s,a)=>s+a.valor,0);
     const cum=meses.map(m=>{base+=aps.filter(a=>mesKey(a.data)===m).reduce((s,a)=>s+a.valor,0);return base;});
@@ -2512,8 +2512,11 @@ function salvarCDIBase(v){
 }
 function getCatInvest(){return getCatsGasto().find(isCatInvest)||null;}
 function totalAportado(a){return(a.aportes||[]).reduce((s,x)=>s+x.valor,0);}
-function todosAportes(){return investimentos.flatMap(a=>(a.aportes||[]).map(ap=>({...ap,ativoId:a.id,ativoNome:a.nome})));}
-function aportesDoMes(mk){return todosAportes().filter(ap=>!ap.saldoAnterior&&mesKey(ap.data)===mk);}
+function todosAportes(){return investimentos.flatMap(a=>(a.aportes||[]).map(ap=>({...ap,ativoId:a.id,ativoNome:a.nome,ehSaldo:!!a.ehSaldo})));}
+// investimentos "meu saldo" funcionam como conta: o que entra e sai deles não é investimento (fora da aba Invest)
+function invReais(){return investimentos.filter(a=>!a.ehSaldo);}
+function aportesDoMes(mk,incluirSaldo){return todosAportes().filter(ap=>!ap.saldoAnterior&&(incluirSaldo||!ap.ehSaldo)&&mesKey(ap.data)===mk);}
+function movSaldoMes(mk){return todosAportes().filter(ap=>ap.ehSaldo&&!ap.saldoAnterior&&mesKey(ap.data)===mk).reduce((s,ap)=>s+ap.valor,0);}
 
 // --- saldo anterior: dinheiro que já estava no investimento antes de começar a registrar ---
 // quanto os aportes registrados valeriam na data do extrato
@@ -2904,7 +2907,7 @@ function renderInvestimentos(){
     <div class="metric"><div class="metric-label">Total aportado</div><div class="metric-value">${fmtS(totApo)}</div></div>
     <div class="metric"><div class="metric-label">Valor atual</div><div class="metric-value">${fmtS(totAtual)}</div></div>
     <div class="metric"><div class="metric-label">Rentabilidade</div><div class="metric-value ${rent>=0?'green':'red'}">${rent>=0?'+':'−'}${fmtS(Math.abs(rent))}</div><div class="metric-sub">${totApo>0?fmtPct(rentPct)+' sobre o aportado':'—'}</div></div>
-    <div class="metric"><div class="metric-label">Investido em ${MESES[parseInt(mk.split('-')[1])]}</div><div class="metric-value">${fmtS(invMes)}</div></div>
+    <div class="metric"><div class="metric-label">Investido em ${MESES[parseInt(mk.split('-')[1])]}</div><div class="metric-value">${fmtS(invMes)}</div>${(()=>{const mv=movSaldoMes(mk);if(Math.abs(mv)<0.5)return'';const nomes=investimentos.filter(a=>a.ehSaldo).map(a=>a.nome);return`<div class="metric-sub">${mv>0?'+':'−'}${fmtS(Math.abs(mv))} ${mv>0?'no':'do'} ${nomes.length===1?esc(nomes[0]):'saldo'} · é saldo, não conta</div>`;})()}</div>
   </div>`;
   if(comCDI.length){
     const rendeMes=comCDI.reduce((s,a)=>s+rendeMesCDI(a),0);
