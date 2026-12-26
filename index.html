@@ -429,7 +429,7 @@ input:disabled{opacity:.6;}
   <div class="user-sub">Quem vai usar agora?</div>
   <div class="user-cards" id="user-cards"></div>
   <div class="user-links" id="user-links"></div>
-  <div style="position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:var(--text3);">versão 2.9</div>
+  <div style="position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:var(--text3);">versão 3.0</div>
 </div>
 
 <!-- TELA DE ONBOARDING (nova usuária) -->
@@ -1015,7 +1015,7 @@ input:disabled{opacity:.6;}
         </div>
       </div>
       <div style="text-align:center;padding:16px 0;font-size:11px;color:var(--text3);">
-        Minhas Finanças v2.9 · Dados salvos localmente no aparelho
+        Minhas Finanças v3.0 · Dados salvos localmente no aparelho
       </div>
     </div>
 
@@ -1766,6 +1766,60 @@ function confirmarExtrato(){
   if(filaClassificar().length)abrirClassificar();else perguntarFixos();
 }
 
+// ===== REEMBOLSOS =====
+// Pix de alguém devolvendo algo que você pagou: não é renda, é desconto no gasto.
+// ligado a um gasto (x.reembDe) abate daquele gasto, no mês em que o gasto conta; sem ligação, abate do total do mês em que chegou.
+// o saldo da conta não passa por aqui: lá o dinheiro entra e sai como no banco.
+function isCatReemb(c){return /reembols/i.test(c||'');}
+function ehReemb(x){return x.tipo==='entrada'&&isCatReemb(x.cat);}
+let _rb=null;
+function reembMapa(){
+  if(_rb&&_rb.ref===dados&&_rb.n===dados.length)return _rb;
+  const r={ref:dados,n:dados.length,gasto:new Map(),solto:{}},rs=dados.filter(ehReemb);
+  if(rs.length){
+    const porId=new Map(dados.filter(x=>x.tipo==='gasto'&&!isCatInvest(x.cat)).map(x=>[x.id,x]));
+    rs.sort((a,b)=>strToDate(a.data)-strToDate(b.data)||a.id-b.id).forEach(x=>{
+      const g=porId.get(x.reembDe),ja=g?r.gasto.get(g.id)||0:0,ab=g?Math.min(cents(x.valor),cents(g.valor)-ja):0;
+      if(ab>0)r.gasto.set(g.id,ja+ab);
+      const sobra=cents(x.valor)-Math.max(0,ab),m=getMesEfetivo(x);
+      if(sobra>0)r.solto[m]=(r.solto[m]||0)+sobra;
+    });
+  }
+  _rb=r;queueMicrotask(()=>{if(_rb===r)_rb=null;});
+  return r;
+}
+function abatido(x){return(reembMapa().gasto.get(x.id)||0)/100;}
+function custo(x){return(cents(x.valor)-(reembMapa().gasto.get(x.id)||0))/100;}
+function reembSolto(m){return(reembMapa().solto[m]||0)/100;}
+
+function gastosParaReemb(x,q){
+  const d=strToDate(x.data).getTime(),dia=864e5,outros={};
+  dados.forEach(r=>{if(r.id!==x.id&&ehReemb(r)&&r.reembDe)outros[r.reembDe]=(outros[r.reembDe]||0)+cents(r.valor);});
+  const l=dados.filter(g=>g.tipo==='gasto'&&!isCatInvest(g.cat)&&(g.id===cls.reemb||cents(g.valor)>(outros[g.id]||0)));
+  const quando=g=>strToDate(g.data).getTime(),cabe=g=>cents(g.valor)-(outros[g.id]||0)>=cents(x.valor)?0:1;
+  if(q)return l.filter(g=>normTxt(g.desc+' '+g.cat+' '+(g.obs||'')+' '+g.data+' '+g.valor.toFixed(2).replace('.',',')).includes(q)).sort((a,b)=>quando(b)-quando(a)).slice(0,20);
+  // sugestões: até 45 dias antes, primeiro os que cobrem o valor devolvido e os mais próximos do dia
+  return l.filter(g=>quando(g)<=d+dia&&quando(g)>=d-45*dia)
+    .sort((a,b)=>cabe(a)-cabe(b)||Math.abs(d-quando(a))-Math.abs(d-quando(b))||(b.hora||'').localeCompare(a.hora||'')).slice(0,6);
+}
+function reembHtml(){
+  return`<div class="card-title" style="margin-bottom:4px;">De qual gasto é esse reembolso?</div>
+    <div class="item-sub" style="margin-bottom:8px;line-height:1.5;">Ele desconta desse gasto e não conta como renda. Se não souber, pode salvar sem escolher.</div>
+    <input type="text" id="reemb-busca" aria-label="Buscar gasto" autocomplete="off" placeholder="Buscar por nome, valor ou dia" style="font-size:14px;margin-bottom:8px;" oninput="listaReemb()"/>
+    <div id="reemb-lista" style="margin-bottom:14px;"></div>`;
+}
+function listaReemb(){
+  const x=itemCls(),e=document.getElementById('reemb-lista');if(!x||!e)return;
+  const q=normTxt(document.getElementById('reemb-busca').value.trim()),l=gastosParaReemb(x,q);
+  const sel=dados.find(g=>g.id===cls.reemb&&g.tipo==='gasto');
+  if(sel){const i=l.indexOf(sel);if(i>=0)l.splice(i,1);l.unshift(sel);}
+  e.innerHTML=l.map(g=>{const s=g.id===cls.reemb;return`<button type="button" class="inv-pick" aria-pressed="${s}" style="${s?'border-color:var(--accent);':''}" onclick="cls.reemb=${s?'null':g.id};listaReemb()">
+    <span style="min-width:0;overflow-wrap:anywhere;">${s?'✓ ':''}<strong>${esc(g.desc||g.cat)}</strong><br><span class="item-sub">${g.data} · ${esc(g.cat)}</span></span>
+    <span class="item-sub" style="font-family:var(--mono);flex-shrink:0;">${fmt(g.valor)}</span></button>`;}).join('')
+    ||`<div class="item-sub">${q?'Nenhum gasto encontrado.':'Nenhum gasto perto desse dia. Use a busca.'}</div>`;
+  if(sel&&cents(sel.valor)<cents(x.valor))e.innerHTML+=`<div class="item-sub" style="margin-top:6px;">O reembolso é maior que esse gasto. A diferença desconta do total do mês.</div>`;
+}
+
 // ===== CLASSIFICAR LANÇAMENTOS (um por um) =====
 let cls=null; // {fila,i,fim,cat,obs,todos,partes}
 function ehFatura(x){return x.tipo==='gasto'&&/cartao de credito|fatura/.test(normTxt(descB(x)+' '+x.cat));}
@@ -1791,7 +1845,7 @@ function carregarCls(){
   while(cls.i<cls.fila.length&&(!itemCls()||(cls.varios&&!precisaClassificar(itemCls()))))cls.i++;
   const x=itemCls();
   if(!x){const v=cls.varios;fecharClassificar();if(v){const n=filaClassificar().length;toast(n?`${n} ${n===1?'ficou':'ficaram'} para depois`:'✓ Tudo classificado!');}return;}
-  Object.assign(cls,{cat:x.cat===EXT_REVISAR?null:x.cat,obs:x.obs||'',todos:false,partes:null,ed:cls.varios?null:iniciarEdicao(x)});
+  Object.assign(cls,{cat:x.cat===EXT_REVISAR?null:x.cat,obs:x.obs||'',todos:false,partes:null,reemb:x.reembDe||null,ed:cls.varios?null:iniciarEdicao(x)});
   renderCls();
 }
 function iguaisCls(x){const k=extChave(x.tipo,descB(x));return dados.filter(y=>y.id!==x.id&&y.cat===EXT_REVISAR&&extChave(y.tipo,descB(y))===k);}
@@ -1811,6 +1865,7 @@ function renderCls(){
     <div class="card-title" style="margin-bottom:8px;">${cls.partes?'O que sobrar fica em':g?'Qual categoria é esse gasto?':'De onde veio esse dinheiro?'}</div>
     <div class="cat-chips">${cats.map(c=>`<button type="button" class="cat-chip${c===cls.cat?' selected':''}" style="font-family:var(--font);" aria-pressed="${c===cls.cat}" data-c="${esc(c)}" onclick="clsCat(this.dataset.c)">${esc(c)}</button>`).join('')}
       <button type="button" class="cat-chip" style="font-family:var(--font);border-style:dashed;" onclick="clsNovaCat()">+ Nova</button></div>
+    ${!g&&isCatReemb(cls.cat)?reembHtml():''}
     <div class="form-group"><label for="cls-obs">OBS (opcional)</label><input type="text" id="cls-obs" maxlength="120" placeholder="Ex: presente da minha mãe" value="${esc(cls.obs)}" oninput="cls.obs=this.value"/></div>
     ${ig.length&&!cls.partes?`<label class="dif-toggle"><input type="checkbox" ${cls.todos?'checked':''} onchange="cls.todos=this.checked"/><div class="dif-toggle-switch"></div><span class="dif-toggle-label">Usar a mesma categoria em mais ${ig.length} igua${ig.length===1?'l':'is'} (${fmt(ig.reduce((s,y)=>s+y.valor,0))})</span></label>`:''}
     <button class="btn btn-accent" onclick="salvarCls()">${cls.varios?'Salvar e ir para o próximo':'Salvar'}</button>
@@ -1818,6 +1873,7 @@ function renderCls(){
     ${cls.partes?`<button class="btn btn-outline" style="margin-top:8px;" onclick="cls.partes=null;renderCls()">Cancelar divisão</button>`:''}
     ${cls.varios?`<div style="text-align:center;margin-top:8px;"><button class="link-btn" onclick="cls.i++;carregarCls()">Não lembro, deixar para depois</button></div>`:''}`;
   if(cls.partes)totalPartes();
+  listaReemb();
 }
 function partesHtml(x,cats){
   return`<div class="card-title" style="margin-bottom:8px;">Compras</div>
@@ -1907,6 +1963,7 @@ function aplicarEdicao(x){
   return null;
 }
 function salvarCls(){
+  _rb=null;
   const x=itemCls();if(!x){fecharClassificar();return;}
   const obs=cls.obs.trim();
   if(cls.partes){
@@ -1935,6 +1992,7 @@ function salvarCls(){
       prefs.regrasExtrato[extChave(x.tipo,descB(x))]=cls.cat;
     }
     x.cat=cls.cat;x.visto=true;
+    if(ehReemb(x)&&cls.reemb)x.reembDe=cls.reemb;else delete x.reembDe;
     if(obs)x.obs=obs;else delete x.obs;
   }
   save();populateMes();renderResumoDia();rerenderAbaAtual();
@@ -2110,6 +2168,7 @@ function lancar(){
   populateMes();renderResumoDia();
   if(tipo==='gasto'&&isCatInvest(cat))abrirEscolhaInvest(novo);
   else if(tipo==='entrada'&&isCatResgate(cat)&&investimentos.length)abrirEscolhaInvest(novo,'resgate');
+  else if(ehReemb(novo))editarLancamento(novo.id);
   toast(tipo==='gasto'?(dataPgto?'✓ Gasto registrado (pagamento em '+dataPgto+')':'✓ Gasto registrado!'):'✓ Entrada registrada!');
 }
 
@@ -2123,15 +2182,17 @@ function renderResumoDia(){
   const div=document.getElementById('resumo-hoje');
   if(!itens.length){div.innerHTML='';return;}
   // gastos diferidos não contam no saldo de hoje — só os que têm pagamento hoje ou sem diferimento
-  const g=itens.filter(x=>x.tipo==='gasto'&&(!x.dataPgto||x.dataPgto===hoje)).reduce((s,x)=>s+x.valor,0);
-  const gDif=itens.filter(x=>x.tipo==='gasto'&&x.dataPgto&&x.dataPgto!==hoje).reduce((s,x)=>s+x.valor,0);
-  const e=itens.filter(x=>x.tipo==='entrada').reduce((s,x)=>s+x.valor,0);
+  const g=itens.filter(x=>x.tipo==='gasto'&&(!x.dataPgto||x.dataPgto===hoje)).reduce((s,x)=>s+custo(x),0);
+  const gDif=itens.filter(x=>x.tipo==='gasto'&&x.dataPgto&&x.dataPgto!==hoje).reduce((s,x)=>s+custo(x),0);
+  const e=itens.filter(x=>x.tipo==='entrada'&&!ehReemb(x)).reduce((s,x)=>s+x.valor,0);
+  const rb=itens.filter(ehReemb).reduce((s,x)=>s+x.valor,0);
   div.innerHTML=`<div class="card"><div class="card-title">Hoje</div>
     <div style="display:flex;gap:10px;">
       <div class="metric" style="flex:1;"><div class="metric-label">Gastos</div><div class="metric-value red">${fmt(g)}</div></div>
       <div class="metric" style="flex:1;"><div class="metric-label">Entradas</div><div class="metric-value green">${fmt(e)}</div></div>
     </div>
     ${gDif>0?`<div style="margin-top:10px;font-size:12px;color:var(--amber);">+ ${fmt(gDif)} registrados hoje com pagamento futuro</div>`:''}
+    ${rb>0?`<div style="margin-top:10px;font-size:12px;color:var(--text3);">↩ ${fmt(rb)} de reembolso recebido hoje, descontado dos gastos</div>`:''}
     </div>`;
 }
 
@@ -2158,10 +2219,13 @@ function renderHistorico(){
   const vinc=idsLancVinculados();
   let topo='';
   if(q){
-    const tg=itens.filter(x=>x.tipo==='gasto').reduce((s,x)=>s+x.valor,0),te=itens.filter(x=>x.tipo==='entrada').reduce((s,x)=>s+x.valor,0);
-    topo=`<div class="item-sub" style="padding-bottom:8px;border-bottom:1px solid var(--border);line-height:1.5;">${itens.length} resultado${itens.length===1?'':'s'} em todos os meses${tg?' · gastos '+fmt(tg):''}${te?' · entradas '+fmt(te):''}</div>`;
+    const tg=itens.filter(x=>x.tipo==='gasto').reduce((s,x)=>s+x.valor,0),te=itens.filter(x=>x.tipo==='entrada'&&!ehReemb(x)).reduce((s,x)=>s+x.valor,0),tr=itens.filter(ehReemb).reduce((s,x)=>s+x.valor,0);
+    topo=`<div class="item-sub" style="padding-bottom:8px;border-bottom:1px solid var(--border);line-height:1.5;">${itens.length} resultado${itens.length===1?'':'s'} em todos os meses${tg?' · gastos '+fmt(tg):''}${te?' · entradas '+fmt(te):''}${tr?' · reembolsos '+fmt(tr):''}</div>`;
   }
+  const nomes=itens.some(ehReemb)?new Map(dados.map(g=>[g.id,g])):null;
   card.innerHTML=topo+itens.map(x=>{
+    const ab=x.tipo==='gasto'?abatido(x):0,rg=ehReemb(x)?nomes.get(x.reembDe):null;
+    const reemb=ab?`<div class="item-sub" style="color:var(--green);">↩ Reembolso de ${fmt(ab)} · seu custo ${fmt(custo(x))}</div>`:ehReemb(x)?`<div class="item-sub">${rg?'↩ desconta de: '+esc(rg.desc||rg.cat)+' ('+rg.data+')':'↩ Toque para dizer de qual gasto é'}</div>`:'';
     const isPago=x.pago!==false; // default true para itens antigos
     const pagoIcon=x.tipo==='gasto'?`
       <button class="pago-btn ${isPago?'pago':''}" onclick="marcarPago(${x.id})" title="${isPago?'Pago — clique para desmarcar':'Marcar como pago'}">
@@ -2174,7 +2238,7 @@ function renderHistorico(){
     return`<div class="item-row ${!isPago&&x.tipo==='gasto'?'pagamento-pendente':''}">
       <div style="flex:1;min-width:0;cursor:pointer;" role="button" tabindex="0" title="Editar lançamento" onclick="editarLancamento(${x.id})" onkeydown="if(event.key==='Enter')this.click()">
         <div class="item-name">${esc(x.desc||x.cat)}${vinc.has(x.id)?' <span title="Vinculado a um investimento">💰</span>':''}</div>
-        <div class="item-sub">${statusBadge}${clusterBadge}<span class="badge ${x.tipo==='gasto'?'badge-red':'badge-green'}">${esc(x.cat)}</span>&nbsp;&nbsp;${x.data}${x.hora?' '+esc(x.hora):''}</div>${x.origem?`<div class="item-sub">de: ${esc(x.origem)}</div>`:''}${x.obs?`<div class="item-sub" style="color:var(--text2);">📝 ${esc(x.obs)}</div>`:''}
+        <div class="item-sub">${statusBadge}${clusterBadge}<span class="badge ${x.tipo==='gasto'?'badge-red':'badge-green'}">${esc(x.cat)}</span>&nbsp;&nbsp;${x.data}${x.hora?' '+esc(x.hora):''}</div>${reemb}${x.origem?`<div class="item-sub">de: ${esc(x.origem)}</div>`:''}${x.obs?`<div class="item-sub" style="color:var(--text2);">📝 ${esc(x.obs)}</div>`:''}
       </div>
       <div style="display:flex;align-items:center;gap:4px;">
         <span class="${x.tipo==='gasto'?'val-red':'val-green'}">${x.tipo==='gasto'?'-':'+'}${fmt(x.valor)}</span>
@@ -2198,7 +2262,9 @@ function deletar(id){
       v.aporte.lancamentoId=null; // mantém o aporte, só desfaz o vínculo
     }
   }
-  dados=dados.filter(x=>x.id!==id);save();
+  dados=dados.filter(x=>x.id!==id);
+  dados.forEach(x=>{if(x.reembDe===id)delete x.reembDe;});
+  save();
   renderHistorico();renderAnalise();renderResumoDia();
 }
 
@@ -2212,7 +2278,8 @@ function itensCategoriaMes(t,cat,mes){
     dados.forEach(x=>{
       if(x.tipo!=='gasto'||x.cat!==cat||mesGasto(x)!==mes)return;
       const tag=x.dataPgto?`pago em ${x.dataPgto}`:(x.cluster&&x.cluster!==mesKey(x.data)?`compra de ${mesLabel(mesKey(x.data))}`:'');
-      out.push({desc:x.desc||x.cat,valor:x.valor,sub:x.data,tag,ord:strToDate(x.data).getTime(),rec:false});
+      const ab=abatido(x);
+      out.push({desc:x.desc||x.cat,valor:custo(x),sub:x.data+(ab?` · ${fmt(x.valor)} menos ${fmt(ab)} de reembolso`:''),tag,ord:strToDate(x.data).getTime(),rec:false});
     });
     getParcelasMes(mes).filter(p=>p.cat===cat).forEach(p=>{
       const n=diffMonths(mesKeyFromMY(p.inicio),mes)+1;
@@ -2266,21 +2333,22 @@ function renderAnalise(){
       (x.dataPgto&&mesKey(x.dataPgto)===mes)
     )
   );
-  const totalG=gastosQueContam.reduce((s,x)=>s+x.valor,0);
-  const totalE=itens.filter(x=>x.tipo==='entrada').reduce((s,x)=>s+x.valor,0);
+  const solto=reembSolto(mes),recebR=itens.filter(ehReemb).reduce((s,x)=>s+x.valor,0);
+  const totalG=gastosQueContam.reduce((s,x)=>s+custo(x),0)-solto;
+  const totalE=itens.filter(x=>x.tipo==='entrada'&&!ehReemb(x)).reduce((s,x)=>s+x.valor,0);
   const parMes=getParcelasMes(mes);
   const totalPar=parMes.reduce((s,p)=>s+p.valorParcela,0);
   const totalFix=getTotalFixosMes(mes);
   const totalGcomPar=totalG+totalPar+totalFix;
   const saldo=totalE-totalGcomPar;
-  const pct=totalE>0?Math.min(100,Math.round(totalGcomPar/totalE*100)):0;
+  const pct=totalE>0?Math.max(0,Math.min(100,Math.round(totalGcomPar/totalE*100))):0;
   const gastosCat={};
-  gastosQueContam.forEach(x=>{gastosCat[x.cat]=(gastosCat[x.cat]||0)+x.valor;});
+  gastosQueContam.forEach(x=>{gastosCat[x.cat]=(gastosCat[x.cat]||0)+custo(x);});
   parMes.forEach(p=>{gastosCat[p.cat]=(gastosCat[p.cat]||0)+p.valorParcela;});
   getFixosMes(mes).forEach(f=>{gastosCat[f.cat]=(gastosCat[f.cat]||0)+f.valor;});
   const sortedG=Object.entries(gastosCat).sort((a,b)=>b[1]-a[1]);
   const maxG=sortedG[0]?.[1]||1;
-  const entCat={};itens.filter(x=>x.tipo==='entrada').forEach(x=>{entCat[x.cat]=(entCat[x.cat]||0)+x.valor;});
+  const entCat={};itens.filter(x=>x.tipo==='entrada'&&!ehReemb(x)).forEach(x=>{entCat[x.cat]=(entCat[x.cat]||0)+x.valor;});
   const sortedE=Object.entries(entCat).sort((a,b)=>b[1]-a[1]);
   const maxE=sortedE[0]?.[1]||1;
   const barC=pct>85?'var(--red)':pct>65?'var(--amber)':'var(--green)';
@@ -2289,7 +2357,7 @@ function renderAnalise(){
   let projHtml='';
   if(mes===curMes()){
     const hoje=strToDate(todayStr()),dia=hoje.getDate(),dm=new Date(hoje.getFullYear(),hoje.getMonth()+1,0).getDate();
-    const varAteHoje=gastosQueContam.filter(x=>!x.dataPgto&&!isCatInvest(x.cat)&&mesKey(x.data)===mes&&strToDate(x.data)<=hoje).reduce((s,x)=>s+x.valor,0);
+    const varAteHoje=gastosQueContam.filter(x=>!x.dataPgto&&!isCatInvest(x.cat)&&mesKey(x.data)===mes&&strToDate(x.data)<=hoje).reduce((s,x)=>s+custo(x),0);
     const proj=totalGcomPar-varAteHoje+varAteHoje/dia*dm;
     const estoura=totalE>0&&proj>totalE;
     projHtml=`<div class="card a-l">
@@ -2348,10 +2416,12 @@ function renderAnalise(){
         const pl=val/lim*100,cor=pl>100?'red':pl>=80?'amber':'green';
         return linhaCategoria('g',cat,val,pl,`var(--${cor})`,mes,totalGcomPar,`<div class="lim-sub">${pl>100?'🔴 Passou do':pl>=80?'⚠️ Perto do':'Dentro do'} limite · ${fmtS(val)} de ${fmtS(lim)} (${Math.round(pl)}%)</div>`);
       }).join(''):'<div class="empty" style="padding:10px 0;">Sem gastos.</div>'}
+      ${solto>0?`<div class="item-sub" style="margin-top:10px;line-height:1.5;">↩ Menos ${fmt(solto)} de reembolso sem gasto escolhido. Já saiu do total, mas não de uma categoria. Para ligar, toque no reembolso no Histórico.</div>`:''}
     </div>
     <div class="card a-r" style="margin-top:12px;">
       <div class="card-title">Entradas por origem</div>
       ${sortedE.length?sortedE.map(([cat,val])=>linhaCategoria('e',cat,val,val/maxE*100,'var(--green)',mes,totalE)).join(''):'<div class="empty" style="padding:10px 0;">Sem entradas.</div>'}
+      ${recebR>0?`<div class="item-sub" style="margin-top:10px;line-height:1.5;">↩ ${fmt(recebR)} de reembolso recebido não conta como renda.</div>`:''}
     </div>
     ${renderGastosDiferidos(mes)}`;
 }
@@ -2692,15 +2762,16 @@ function calcMes(m,vinc){
   let e=0,eResg=0,eResgSolto=0,gLanc=0,gInv=0,gInvSolto=0;
   dados.forEach(x=>{
     if(x.tipo==='entrada'){
-      if(getMesEfetivo(x)!==m)return;
+      if(getMesEfetivo(x)!==m||ehReemb(x))return;
       e+=x.valor;
       if(isCatResgate(x.cat)){eResg+=x.valor;if(!vinc.has(x.id))eResgSolto+=x.valor;}
       return;
     }
     if(mesGasto(x)!==m)return;
-    gLanc+=x.valor;
+    gLanc+=custo(x);
     if(isCatInvest(x.cat)){gInv+=x.valor;if(!vinc.has(x.id))gInvSolto+=x.valor;}
   });
+  gLanc-=reembSolto(m);
   let par=0,parInv=0;getParcelasMes(m).forEach(p=>{par+=p.valorParcela;if(isCatInvest(p.cat))parInv+=p.valorParcela;});
   let fix=0,fixInv=0;getFixosMes(m).forEach(f=>{fix+=f.valor;if(isCatInvest(f.cat))fixInv+=f.valor;});
   const aport=aportesDoMes(m).reduce((s,a)=>s+a.valor,0);
@@ -2708,10 +2779,10 @@ function calcMes(m,vinc){
   const varCons=gLanc-gInv,parCons=par-parInv,fixCons=fix-fixInv;
   // e = renda (sem resgates); o saldo usa todo o dinheiro que entrou na conta
   return{m,e:e-eResg,gTotal,varCons,parCons,fixCons,consumo:varCons+parCons+fixCons,
-    investido:aport+gInvSolto+parInv+fixInv-eResgSolto,saldo:e-gTotal,ativo:e>0||gTotal>0||aport!==0};
+    investido:aport+gInvSolto+parInv+fixInv-eResgSolto,saldo:e-gTotal,ativo:e>0||gTotal!==0||aport!==0};
 }
 function catsConsumoMes(m,acc){
-  dados.forEach(x=>{if(x.tipo==='gasto'&&!isCatInvest(x.cat)&&mesGasto(x)===m)acc[x.cat]=(acc[x.cat]||0)+x.valor;});
+  dados.forEach(x=>{if(x.tipo==='gasto'&&!isCatInvest(x.cat)&&mesGasto(x)===m)acc[x.cat]=(acc[x.cat]||0)+custo(x);});
   getParcelasMes(m).forEach(p=>{if(!isCatInvest(p.cat))acc[p.cat]=(acc[p.cat]||0)+p.valorParcela;});
   getFixosMes(m).forEach(f=>{if(!isCatInvest(f.cat))acc[f.cat]=(acc[f.cat]||0)+f.valor;});
   return acc;
@@ -4482,6 +4553,7 @@ function atualizarCfgSyncStatus(){
 // hook: após cada save(), fazer push automático
 const _saveOriginal=save;
 function save(){
+  _rb=null;
   localStorage.setItem(storageKey(usuarioAtual.id,'dados'),JSON.stringify(dados));
   localStorage.setItem(storageKey(usuarioAtual.id,'parcelas'),JSON.stringify(parcelas));
   localStorage.setItem(storageKey(usuarioAtual.id,'fixos'),JSON.stringify(fixos));
