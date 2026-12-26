@@ -429,7 +429,7 @@ input:disabled{opacity:.6;}
   <div class="user-sub">Quem vai usar agora?</div>
   <div class="user-cards" id="user-cards"></div>
   <div class="user-links" id="user-links"></div>
-  <div style="position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:var(--text3);">versão 2.4</div>
+  <div style="position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:var(--text3);">versão 2.5</div>
 </div>
 
 <!-- TELA DE ONBOARDING (nova usuária) -->
@@ -918,9 +918,9 @@ input:disabled{opacity:.6;}
         <div class="settings-row">
           <div style="padding-right:10px;">
             <div class="settings-label">Importar extrato do Mercado Pago</div>
-            <div class="settings-sub">Arquivos .csv. Pode escolher vários meses de uma vez; o que já foi importado não repete.</div>
+            <div class="settings-sub">Em PDF ou CSV. Pode escolher vários meses de uma vez; o que já foi importado não repete.</div>
           </div>
-          <input type="file" id="inp-extrato" accept=".csv,text/csv" multiple style="display:none" onchange="lerExtratos(event)"/>
+          <input type="file" id="inp-extrato" accept=".pdf,.csv,application/pdf,text/csv" multiple style="display:none" onchange="lerExtratos(event)"/>
           <button class="btn btn-accent btn-sm" onclick="document.getElementById('inp-extrato').click()">Importar</button>
         </div>
       </div>
@@ -1004,7 +1004,7 @@ input:disabled{opacity:.6;}
         </div>
       </div>
       <div style="text-align:center;padding:16px 0;font-size:11px;color:var(--text3);">
-        Minhas Finanças v2.4 · Dados salvos localmente no aparelho
+        Minhas Finanças v2.5 · Dados salvos localmente no aparelho
       </div>
     </div>
 
@@ -1333,9 +1333,9 @@ const EXT_IGNORAR='__ignorar__',EXT_NOVA='__nova__',EXT_REVISAR='A classificar';
 // [o que procurar na descrição, categorias possíveis: usa a primeira que o usuário tiver]
 const EXT_REGRAS_G=[
   [/cartao de credito|fatura/,['Cartão de crédito','Cartão']],
-  [/ifood|restaurante|lanch|pizz|burger|hamburg|padaria|acai|mc ?donald|sorvet|cafeteria/,['Restaurante','Comida','Alimentação']],
+  [/ifood|keeta|cantina|arcos dourados|cacau ?show|restaurante|lanch|pizz|burger|hamburg|padaria|acai|mc ?donald|sorvet|cafeteria/,['Restaurante','Comida','Alimentação']],
   [/supermerc|mercearia|hortifruti|atacad|assai|carrefour|acougue/,['Mercado','Supermercado','Comida','Alimentação']],
-  [/\buber\b|99 ?(app|pop|tecnologia)|\bmetro\b|onibus|bilhete unico|estacionamento|pedagio/,['Transporte']],
+  [/\buber\b|top sp|emv (cmt|metr)|autopass|sptrans|99 ?(app|pop|tecnologia)|\bmetro\b|onibus|bilhete unico|estacionamento|pedagio/,['Transporte']],
   [/posto |combustiv|gasolina|shell|ipiranga/,['Gasolina','Carro','Transporte']],
   [/farmacia|drogaria|droga ?raia|drogasil|clinica|laboratorio/,['Farmácia','Saúde']],
   [/netflix|spotify|disney|prime video|youtube|\bhbo\b|icloud|google one|openai|assinatura/,['Assinaturas','Streaming','Lazer']],
@@ -1421,7 +1421,7 @@ function extInterpretar(txt){
   }
   return{movs,invalidas,confere,saldo};
 }
-function extInterno(d){return /dinheiro (reservado|retirado|guardado)|reserva por|cofrinho|dinheiro (separado|resgatado)/.test(normTxt(d));}
+function extInterno(d){return /dinheiro (reservado|retirado|guardado)|reserva (programada|por)|cofrinho|dinheiro (separado|resgatado)/.test(normTxt(d));}
 function extSugerir(tipoM,desc,k){
   const cats=tipoM==='gasto'?getCatsGasto():getCatsEntrada();
   const salva=prefs.regrasExtrato?.[k];
@@ -1432,19 +1432,119 @@ function extSugerir(tipoM,desc,k){
   for(const[re,l]of EXT_REGRAS_G)if(re.test(n))return acha(l)||(l[0]==='Cartão de crédito'?l[0]:EXT_REVISAR);
   return EXT_REVISAR;
 }
+// ===== LER EXTRATO EM PDF =====
+// biblioteca pdf.js, baixada só quando precisa; o "integrity" garante que é exatamente o arquivo esperado
+const PDF_LIB='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
+function carregarScript(src,integrity){
+  return new Promise((ok,erro)=>{
+    const s=document.createElement('script');s.src=src;s.integrity=integrity;s.crossOrigin='anonymous';
+    s.onload=ok;s.onerror=()=>{s.remove();erro(new Error('não consegui carregar o leitor de PDF. Confira a internet e tente de novo'));};
+    document.head.appendChild(s);
+  });
+}
+async function carregarPdfLib(){
+  if(!window.pdfjsLib)await carregarScript(PDF_LIB+'pdf.min.js','sha512-q+4liFwdPC/bNdhUpZx6aXDx/h77yEQtn4I1slHydcbZK34nLaR3cAeYSJshoxIOq3mjEf7xJE8YWIUHMn+oCQ==');
+  if(!window.pdfjsWorker)await carregarScript(PDF_LIB+'pdf.worker.min.js','sha512-BbrZ76UNZq5BhH7LL7pn9A4TKQpQeNCHOo65/akfelcIBbcVvYWOFQKPXIrykE3qZxYjmDX573oa4Ywsc7rpTw==');
+}
+// devolve, por página, os textos com posição: {t,x,x2,y}
+async function pdfTextos(buf){
+  await carregarPdfLib();
+  let doc;
+  try{doc=await pdfjsLib.getDocument({data:new Uint8Array(buf),isEvalSupported:false}).promise;}
+  catch(e){throw new Error(e?.name==='PasswordException'?'o PDF está protegido por senha':'o PDF está danificado');}
+  const pags=[];
+  for(let p=1;p<=doc.numPages;p++){
+    const c=await(await doc.getPage(p)).getTextContent();
+    pags.push(c.items.filter(i=>i.str&&i.str.trim()).map(i=>({t:i.str.trim(),x:i.transform[4],x2:i.transform[4]+i.width,y:i.transform[5]})));
+  }
+  doc.destroy();
+  return pags;
+}
+const PDF_VALOR=/[-−]?\s*R\$\s*[-−]?\s*\d[\d.]*,\d{2}/g;
+// transforma o PDF no mesmo formato do CSV; lança erro se algo não fechar
+function pdfParaCsv(pags){
+  const tudo=pags.flat();
+  if(!tudo.length)throw new Error('o PDF é uma imagem, sem texto para ler');
+  const corrido=tudo.map(i=>i.t).join(' ');
+  const topo=nome=>{const m=corrido.match(new RegExp(nome+'\\s*:?\\s*([-−]?\\s*R\\$\\s*[-−]?\\s*\\d[\\d.]*,\\d{2})','i'));return m?extNumero(m[1]):NaN;};
+  const si=topo('saldo inicial'),sf=topo('saldo final');
+  const movs=[],blocos=[];
+  pags.forEach((its,pg)=>{
+    // âncora de cada movimento: a data na coluna da esquerda, com valor e saldo na mesma altura
+    const datas=its.filter(i=>/^\d{2}[-\/]\d{2}[-\/]\d{4}$/.test(i.t));
+    const anc=[];
+    datas.forEach(d=>{
+      const lin=its.filter(i=>i!==d&&Math.abs(i.y-d.y)<3&&i.x>d.x).sort((a,b)=>a.x-b.x);
+      const vals=lin.map(i=>i.t).join(' ').match(PDF_VALOR)||[];
+      if(!vals.length)return; // data solta no cabeçalho ou no rodapé
+      if(vals.length!==2)throw new Error(`não entendi o movimento de ${d.t} na página ${pg+1}`);
+      const iv=lin.findIndex(i=>/R\$/.test(i.t)),antes=lin.slice(0,iv);
+      let id=null;const ult=antes[antes.length-1];
+      if(ult&&/^\d{6,}$/.test(ult.t))id=ult;
+      anc.push({data:d.t,y:d.y,x2:d.x2,v:extNumero(vals[0]),s:extNumero(vals[1]),id:id?id.t:'',lim:id?id.x:lin[iv].x,partes:[]});
+    });
+    if(!anc.length)return;
+    anc.sort((a,b)=>b.y-a.y);
+    const x0=Math.max(...anc.map(a=>a.x2)),x1=Math.min(...anc.map(a=>a.lim));
+    const ids=new Set(anc.map(a=>a.id).filter(Boolean));
+    const cabec=its.filter(i=>/^descri[cç][aã]o$/i.test(i.t)).map(i=>i.y);
+    const textos=its.filter(i=>i.x>=x0&&i.x<x1-1&&!ids.has(i.t)&&!/R\$/.test(i.t)&&!cabec.some(y=>Math.abs(y-i.y)<3)&&!cabec.some(y=>i.y>y));
+    blocos.push({anc,textos,pg});
+  });
+  // junta as linhas de cada descrição (linhas seguidas ficam a ~12 pontos; movimentos diferentes, bem mais longe)
+  let sobra=null; // descrição cortada no fim da página: o resto está no topo da próxima
+  blocos.forEach(({anc,textos,pg},ib)=>{
+    const lin=[...textos].sort((p,q)=>Math.abs(p.y-q.y)<3?p.x-q.x:q.y-p.y),gr=[];
+    lin.forEach(t=>{const g=gr[gr.length-1];if(g&&g[g.length-1].y-t.y<15)g.push(t);else gr.push([t]);});
+    if(sobra){anc[0].partes.push(...sobra);sobra=null;}
+    gr.forEach((g,ig)=>{
+      const alvo=anc.filter(a=>a.y<=g[0].y+6&&a.y>=g[g.length-1].y-6);
+      if(alvo.length===1)alvo[0].partes.push(...g);
+      else if(alvo.length>1)g.forEach(t=>alvo.reduce((m,a)=>Math.abs(a.y-t.y)<Math.abs(m.y-t.y)?a:m).partes.push(t));
+      else if(ig===0&&ib>0&&g[0].y>anc[0].y)blocos[ib-1].anc.slice(-1)[0].partes.push(...g);
+      else if(ig===gr.length-1&&ib<blocos.length-1)sobra=g;
+      else throw new Error(`não entendi a descrição "${g.map(t=>t.t).join(' ')}" na página ${pg+1}`);
+    });
+  });
+  blocos.forEach(({anc,pg})=>{
+    anc.forEach(a=>{
+      a.desc=a.partes.map(p=>p.t).join(' ');
+      if(!a.desc)throw new Error(`não achei a descrição do movimento de ${a.data} na página ${pg+1}`);
+      movs.push(a);
+    });
+  });
+  if(!movs.length&&!(Math.abs(si-sf)<0.005))throw new Error('não achei os movimentos. É o "Extrato de conta" do Mercado Pago?');
+  // conferência obrigatória: saldo inicial + movimentos = saldo final; sem esses campos, saldo linha a linha
+  const eq=(a,b)=>Math.abs(a-b)<0.015,soma=movs.reduce((s,m)=>s+m.v,0);
+  if(!isNaN(si)&&!isNaN(sf)){
+    if(!eq(si+soma,sf))throw new Error(`a soma dos movimentos não bate com o saldo final (diferença de ${fmt(si+soma-sf)})`);
+  }else{
+    const cresc=movs.every((m,i)=>!i||eq(movs[i-1].s+m.v,m.s)),decr=movs.every((m,i)=>!i||eq(m.s+movs[i-1].v,movs[i-1].s));
+    if(!cresc&&!decr)throw new Error('os saldos linha a linha não batem');
+  }
+  const n=v=>v.toFixed(2).replace('.',','),q=t=>'"'+t.replace(/"/g,'""')+'"';
+  return(isNaN(si)||isNaN(sf)?'':`INITIAL_BALANCE;FINAL_BALANCE\n${n(si)};${n(sf)}\n\n`)+
+    'RELEASE_DATE;TRANSACTION_TYPE;REFERENCE_ID;TRANSACTION_NET_AMOUNT;PARTIAL_BALANCE\n'+
+    movs.map(m=>[m.data,q(m.desc),m.id,n(m.v),n(m.s)].join(';')).join('\n')+'\n';
+}
+async function extTextoArquivo(buf){
+  const b=new Uint8Array(buf);
+  if(String.fromCharCode(...b.slice(0,1024)).includes('%PDF-'))return pdfParaCsv(await pdfTextos(buf));
+  const t=new TextDecoder('utf-8').decode(buf);
+  return t.includes('\ufffd')?new TextDecoder('windows-1252').decode(buf):t;
+}
+
 async function lerExtratos(event){
   const files=[...event.target.files];
   const lidos=[],erros=[];
+  if(files.length)toast('Lendo '+files.length+(files.length===1?' arquivo...':' arquivos...'));
   for(const f of files){
     try{
-      const buf=await f.arrayBuffer();
-      let t=new TextDecoder('utf-8').decode(buf);
-      if(t.includes('\ufffd'))t=new TextDecoder('windows-1252').decode(buf);
-      lidos.push({nome:f.name,...extInterpretar(t)});
-    }catch(e){erros.push(f.name);}
+      lidos.push({nome:f.name,...extInterpretar(await extTextoArquivo(await f.arrayBuffer()))});
+    }catch(e){erros.push(f.name+': '+e.message);}
   }
   event.target.value='';
-  if(!lidos.length){if(files.length)alert('Não consegui ler esse extrato.\n\nNo Mercado Pago, gere o extrato no formato CSV (não PDF nem Excel) e escolha o arquivo sem alterar.');return;}
+  if(!lidos.length){if(files.length)alert('Nada foi importado.\n\n'+erros.join('\n')+'\n\nUse o extrato do Mercado Pago em PDF ou CSV, sem alterar o arquivo.');return;}
   prepararExtrato(lidos,erros);
 }
 function prepararExtrato(lidos,erros){
@@ -1493,10 +1593,12 @@ function renderExtrato(){
   const caixa=(t,c)=>`<div class="hint-box" style="background:var(--${c}-bg);">${t}</div>`;
   if(ok.length)av.push(caixa(`✓ ${ok.length} arquivo${ok.length===1?'':'s'}: a soma bate com o saldo do extrato.`,'green'));
   if(ruins.length)av.push(caixa(`⚠️ A soma não bate com o saldo do extrato em: ${ruins.map(a=>esc(a.nome)).join(', ')}. Pode faltar algum movimento.`,'red'));
+  const sc=e.lidos.filter(a=>a.confere===null&&a.movs.length);
+  if(sc.length)av.push(caixa(`⚠️ Sem saldo inicial e final para conferir a soma: ${sc.map(a=>esc(a.nome)).join(', ')}.`,'amber'));
   if(e.saldo)av.push(caixa(`Saldo na conta em ${e.saldo.data}: <strong>${fmt(e.saldo.valor)}</strong>. Vai aparecer em "Disponível para gastar".`,'accent'));
   else if(!e.lidos.some(a=>a.saldo)&&!prefs.saldoConta)av.push(caixa('Esse extrato não traz o saldo da conta. Você pode informar na aba Lançar.','amber'));
   if(inv)av.push(caixa(`⚠️ ${inv} linha${inv===1?' não foi lida':'s não foram lidas'}.`,'amber'));
-  if(e.erros.length)av.push(caixa(`⚠️ Arquivo não reconhecido: ${e.erros.map(esc).join(', ')}. Use o formato CSV.`,'red'));
+  if(e.erros.length)av.push(caixa(`⚠️ ${e.erros.length===1?'Este arquivo ficou':'Estes arquivos ficaram'} de fora:<br>${e.erros.map(esc).join('<br>')}`,'red'));
   if(e.repetidos)av.push(caixa(`${e.repetidos} movimento${e.repetidos===1?'':'s'} já importado${e.repetidos===1?'':'s'} antes: não vai repetir.`,'accent'));
   const nm=e.movs.filter(m=>m.manual).length;
   if(nm)av.push(`<label class="dif-toggle"><input type="checkbox" id="ext-manuais" ${e.pularManuais?'checked':''} onchange="extImp.pularManuais=this.checked;totalExtrato()"/><div class="dif-toggle-switch"></div><span class="dif-toggle-label">Pular ${nm} que parece${nm===1?'':'m'} já lançado${nm===1?'':'s'} à mão (mesma data e valor)</span></label>`);
