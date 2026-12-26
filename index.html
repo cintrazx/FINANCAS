@@ -429,7 +429,7 @@ input:disabled{opacity:.6;}
   <div class="user-sub">Quem vai usar agora?</div>
   <div class="user-cards" id="user-cards"></div>
   <div class="user-links" id="user-links"></div>
-  <div style="position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:var(--text3);">versão 2.5</div>
+  <div style="position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:var(--text3);">versão 2.7</div>
 </div>
 
 <!-- TELA DE ONBOARDING (nova usuária) -->
@@ -512,7 +512,7 @@ input:disabled{opacity:.6;}
 <div class="modal-overlay hidden" id="modal-extrato" data-fixo="1">
   <div class="modal" style="position:relative;">
     <button class="icon-btn modal-close" onclick="fecharExtrato()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
-    <div class="modal-title">🏦 Conferir extrato</div>
+    <div class="modal-title">🏦 Conferir antes de importar</div>
     <div class="modal-sub" id="ext-sub" style="margin-bottom:12px;"></div>
     <div id="ext-avisos"></div>
     <div id="ext-grupos"></div>
@@ -527,6 +527,17 @@ input:disabled{opacity:.6;}
   <div class="modal" style="position:relative;">
     <button class="icon-btn modal-close" onclick="fecharClassificar()" aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
     <div id="cls-corpo"></div>
+  </div>
+</div>
+
+<!-- MODAL: COBRANÇAS QUE SE REPETEM -->
+<div class="modal-overlay hidden" id="modal-sugfixos" data-fixo="1">
+  <div class="modal" style="position:relative;">
+    <button class="icon-btn modal-close" onclick="fecharModal('modal-sugfixos')" aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    <div class="modal-title">🔁 Isso é gasto fixo?</div>
+    <div class="modal-sub" style="margin-bottom:4px;">Estas cobranças vieram em 2 meses ou mais e não estão nos seus fixos. Quer colocar?</div>
+    <div id="sugfix-lista"></div>
+    <button class="btn btn-outline" style="margin-top:12px;" onclick="fecharModal('modal-sugfixos')">Deixar para depois</button>
   </div>
 </div>
 
@@ -761,7 +772,7 @@ input:disabled{opacity:.6;}
         </div>
         <button class="btn btn-red" id="btn-lancar" onclick="lancar()">Registrar gasto</button>
       </div>
-      <button class="btn btn-outline" style="margin-bottom:12px;" onclick="document.getElementById('inp-extrato').click()">🏦 Importar extrato do Mercado Pago</button>
+      <button class="btn btn-outline" style="margin-bottom:12px;" onclick="document.getElementById('inp-extrato').click()">🏦 Importar extrato ou fatura</button>
       <div id="cls-aviso-l"></div>
       <div id="resumo-hoje"></div>
     </div>
@@ -917,8 +928,8 @@ input:disabled{opacity:.6;}
         <div class="card-title">Extrato do banco</div>
         <div class="settings-row">
           <div style="padding-right:10px;">
-            <div class="settings-label">Importar extrato do Mercado Pago</div>
-            <div class="settings-sub">Em PDF ou CSV. Pode escolher vários meses de uma vez; o que já foi importado não repete.</div>
+            <div class="settings-label">Importar extrato ou fatura</div>
+            <div class="settings-sub">Extrato do Mercado Pago (PDF ou CSV) e fatura do Nubank ou do PicPay (PDF). Pode escolher vários de uma vez; o que já foi importado não repete.</div>
           </div>
           <input type="file" id="inp-extrato" accept=".pdf,.csv,application/pdf,text/csv" multiple style="display:none" onchange="lerExtratos(event)"/>
           <button class="btn btn-accent btn-sm" onclick="document.getElementById('inp-extrato').click()">Importar</button>
@@ -1004,7 +1015,7 @@ input:disabled{opacity:.6;}
         </div>
       </div>
       <div style="text-align:center;padding:16px 0;font-size:11px;color:var(--text3);">
-        Minhas Finanças v2.5 · Dados salvos localmente no aparelho
+        Minhas Finanças v2.7 · Dados salvos localmente no aparelho
       </div>
     </div>
 
@@ -1333,12 +1344,12 @@ const EXT_IGNORAR='__ignorar__',EXT_NOVA='__nova__',EXT_REVISAR='A classificar';
 // [o que procurar na descrição, categorias possíveis: usa a primeira que o usuário tiver]
 const EXT_REGRAS_G=[
   [/cartao de credito|fatura/,['Cartão de crédito','Cartão']],
-  [/ifood|keeta|cantina|arcos dourados|cacau ?show|restaurante|lanch|pizz|burger|hamburg|padaria|acai|mc ?donald|sorvet|cafeteria/,['Restaurante','Comida','Alimentação']],
-  [/supermerc|mercearia|hortifruti|atacad|assai|carrefour|acougue/,['Mercado','Supermercado','Comida','Alimentação']],
+  [/ifood|keeta|cantina|arcos dourados|cacau ?show|restaurante|lanch|pizz|esfiha|churros|paes (e|especiais)|burger|hamburg|padaria|acai|mc ?donald|sorvet|cafeteria/,['Restaurante','Comida','Alimentação']],
+  [/supermerc|mercearia|hortifrut|atacad|\bassai\b|carrefour|acougue/,['Mercado','Supermercado','Comida','Alimentação']],
   [/\buber\b|top sp|emv (cmt|metr)|autopass|sptrans|99 ?(app|pop|tecnologia)|\bmetro\b|onibus|bilhete unico|estacionamento|pedagio/,['Transporte']],
   [/posto |combustiv|gasolina|shell|ipiranga/,['Gasolina','Carro','Transporte']],
   [/farmacia|drogaria|droga ?raia|drogasil|clinica|laboratorio/,['Farmácia','Saúde']],
-  [/netflix|spotify|disney|prime video|youtube|\bhbo\b|icloud|google one|openai|assinatura/,['Assinaturas','Streaming','Lazer']],
+  [/netflix|spotify|disney|prime video|youtube|\bhbo\b|icloud|google ?\*? ?one|apple\.com|globo ?p|amazon ad free|openai|assinatura/,['Assinaturas','Streaming','Lazer']],
   [/steam|playstation|\bpsn\b|xbox|nintendo|riot games|garena|roblox|epic games/,['Jogos','Lazer']],
   [/cinema|ingresso/,['Lazer']],
   [/renner|riachuelo|\bc&a\b|shein|\bzara\b/,['Roupas','Vestuário']],
@@ -1534,17 +1545,114 @@ async function extTextoArquivo(buf){
   return t.includes('\ufffd')?new TextDecoder('windows-1252').decode(buf):t;
 }
 
+// ===== LER FATURA DE CARTÃO (Nubank e PicPay) =====
+const MES_ABREV=['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
+const NOME_BANCO={nubank:'Nubank',picpay:'PicPay'};
+function bancoDaFatura(pags){
+  const t=normTxt(pags.flat().map(i=>i.t).join(' '));
+  // o extrato da conta pode citar esses bancos num Pix, então ele vem primeiro
+  if(/saldo inicial/.test(t)&&/id da operacao/.test(t))return null;
+  if(!/fatura/.test(t))return null;
+  return /nu pagamentos/.test(t)?'nubank':/picpay bank|picpay mastercard|picpay card/.test(t)?'picpay':null;
+}
+// textos na mesma altura viram uma linha, de cima para baixo
+function linhasPdf(its){
+  const r=[];
+  [...its].sort((a,b)=>b.y-a.y).forEach(i=>{const l=r[r.length-1];if(l&&Math.abs(l.y-i.y)<2.5)l.a.push(i);else r.push({y:i.y,a:[i]});});
+  return r.map(l=>l.a.sort((a,b)=>a.x-b.x).map(i=>i.t));
+}
+function faturaParaMovs(pags,banco){
+  const corrido=pags.map(p=>linhasPdf(p).map(l=>l.join(' ')).join('\n')).join('\n');
+  const nu=banco==='nubank',din=s=>extNumero(String(s).replace(/−/g,'-'));
+  const eDin=nu?/^[-−]?\s*R\$\s*[-−]?\s*\d[\d.]*,\d{2}$/:/^[-−]?\s*(R\$\s*)?[-−]?\s*\d[\d.]*,\d{2}$/;
+  const mv=nu?corrido.match(/vencimento:?\s*(\d{2}) ([A-Z]{3}) (\d{4})/i):corrido.match(/vencimento:?\s*(\d{2})\/(\d{2})\/(\d{4})/i);
+  const mt=nu?corrido.match(/no valor de\s*R\$\s*([\d.]+,\d{2})/i):corrido.match(/total geral dos lan[cç]amentos\s*([\d.]+,\d{2})/i);
+  if(!mv||!mt)throw new Error('não achei o vencimento ou o total da fatura');
+  const mesV=nu?MES_ABREV.indexOf(mv[2].toUpperCase())+1:+mv[2],anoV=+mv[3];
+  if(!mesV)throw new Error('não entendi o vencimento da fatura');
+  const venc=`${mv[1]}/${pad(mesV)}/${anoV}`,total=din(mt[1]);
+  const titular=(corrido.match(/Ol[aá],\s*([^.!\n]+)/)||[])[1]?.trim()||'';
+  const itens=[];let pagos=0;
+  pags.forEach(p=>{
+    const meio=Math.max(...p.map(i=>i.x2))/2;
+    // o PicPay usa duas colunas por página
+    (nu?[p]:[p.filter(i=>i.x<meio),p.filter(i=>i.x>=meio)]).forEach(col=>linhasPdf(col).forEach(l=>{
+      const d=l[0].match(nu?/^(\d{2}) ([A-Z]{3})$/:/^(\d{2})\/(\d{2})$/),fim=l[l.length-1];
+      const mes=d&&(nu?MES_ABREV.indexOf(d[2])+1:+d[2]);
+      if(!mes||l.length<3||!eDin.test(fim))return;
+      let desc=l.slice(1,-1).filter(t=>!/^[•*.\s]+\d{4}$/.test(t)).join(' ').replace(/\s+/g,' ').trim();
+      const v=din(fim);
+      if(v<0&&/^pagamento (em \d|de fatura|recebido)/i.test(desc)){pagos+=v;return;}
+      const pc=desc.match(/[\s-]*(?:PARC|Parcela)\s*(\d{1,2})\/(\d{1,2})$/);
+      if(pc)desc=desc.slice(0,pc.index).trim();
+      const ano=mes>mesV?anoV-1:anoV;
+      itens.push({data:`${d[1]}/${pad(mes)}/${ano}`,desc:desc||'Sem descrição',v,parc:pc&&v>0&&+pc[2]>1?{n:+pc[1],m:+pc[2]}:null});
+    }));
+  });
+  // fatura anterior que não foi paga inteira também entra no total
+  let resto=0;const ma=corrido.match(/fatura anterior\s*(?:R\$\s*)?([\d.]+,\d{2})/i);
+  const soma=itens.reduce((s,i)=>s+i.v,0),eq=(a,b)=>Math.abs(a-b)<0.015;
+  if(!eq(soma,total)&&ma&&eq(din(ma[1])+pagos+soma,total))resto=din(ma[1])+pagos;
+  else if(!eq(soma,total))throw new Error(`a soma das compras não bate com o total da fatura (diferença de ${fmt(soma-total)})`);
+  // estorno do mesmo valor anula a compra
+  let anulados=0;
+  itens.filter(i=>i.v<0).forEach(e=>{
+    const nome=normTxt(e.desc).replace(/^(estorno|reembolso|credito)( de)? /,'');
+    const c=itens.find(i=>!i.fora&&!i.parc&&i.v>0&&eq(i.v,-e.v)&&normTxt(i.desc)===nome);
+    if(c){c.fora=e.fora=true;anulados++;}
+  });
+  const vistos={},movs=itens.filter(i=>!i.fora).map(i=>{
+    const base=['fat',banco,venc,i.data,normTxt(i.desc),i.v.toFixed(2)].join('|');
+    vistos[base]=(vistos[base]||0)+1;
+    // na fatura, compra é positiva; no app, gasto é negativo
+    return{impId:base+(vistos[base]>1?'|'+vistos[base]:''),data:i.v<0?venc:i.data,desc:i.desc,v:-i.v,hora:null,venc,parc:i.parc?{...i.parc,b:banco}:null};
+  });
+  return{movs,invalidas:0,confere:true,saldo:null,fatura:{banco,titular,venc,total,anulados,resto}};
+}
+// lê qualquer arquivo aceito: extrato (PDF ou CSV) ou fatura (PDF)
+async function lerArquivoBanco(buf){
+  if(String.fromCharCode(...new Uint8Array(buf.slice(0,1024))).includes('%PDF-')){
+    const pags=await pdfTextos(buf),b=bancoDaFatura(pags);
+    if(b)return faturaParaMovs(pags,b);
+    return extInterpretar(pdfParaCsv(pags));
+  }
+  return extInterpretar(await extTextoArquivo(buf));
+}
+// parcela que já está na aba Parcelas (de uma fatura de outro mês) não entra de novo
+function filtrarParcelas(lidos){
+  const pl=parcelas.filter(p=>p.imp).map(p=>({...p.imp,id:p.id,usos:new Set()}));let rep=0;
+  lidos.filter(a=>a.fatura).sort((a,b)=>strToDate(a.fatura.venc)-strToDate(b.fatura.venc)).forEach(a=>{
+    a.movs=a.movs.filter(m=>{
+      if(!m.parc)return true;
+      const c=m.parc,mk=mesKey(m.venc),k=normTxt(m.desc),ini=addMonths(mk,1-c.n),v=-m.v,uso=a.fatura.banco+a.fatura.venc;
+      const e=pl.find(p=>p.b===c.b&&p.k===k&&p.m===c.m&&p.ini===ini&&Math.abs(p.v-v)<0.025&&!p.usos.has(uso));
+      if(!e){pl.push({b:c.b,k,m:c.m,ini,v,n:c.n,usos:new Set([uso])});return true;}
+      e.usos.add(uso);
+      if(c.n>=e.n){rep++;return false;}
+      c.estende=e.id;return true; // fatura mais antiga: a parcela passa a começar antes
+    });
+  });
+  return rep;
+}
+function importarParcela(m,cat,id){
+  const c=m.parc,mk=mesKey(m.venc),[a,ms]=mk.split('-'),qtd=c.m-c.n+1,v=m.valor;
+  const p={nome:m.desc+(c.n===c.m?" (última parcela)":c.n>1?` (da ${c.n}ª à ${c.m}ª)`:''),total:Math.round(v*qtd*100)/100,qtd,inicio:`${ms}/${a}`,imp:{b:c.b,k:normTxt(m.desc),m:c.m,ini:addMonths(mk,1-c.n),v,n:c.n}};
+  const velha=c.estende&&parcelas.find(x=>x.id===c.estende);
+  if(velha)Object.assign(velha,p);else parcelas.push({id,...p,cat});
+}
+function mudarCatParcela(id,cat){const p=parcelas.find(x=>x.id===id);if(!p)return;p.cat=cat;save();renderParcelas();toast('✓ Categoria alterada');}
+
 async function lerExtratos(event){
   const files=[...event.target.files];
   const lidos=[],erros=[];
   if(files.length)toast('Lendo '+files.length+(files.length===1?' arquivo...':' arquivos...'));
   for(const f of files){
     try{
-      lidos.push({nome:f.name,...extInterpretar(await extTextoArquivo(await f.arrayBuffer()))});
+      lidos.push({nome:f.name,...await lerArquivoBanco(await f.arrayBuffer())});
     }catch(e){erros.push(f.name+': '+e.message);}
   }
   event.target.value='';
-  if(!lidos.length){if(files.length)alert('Nada foi importado.\n\n'+erros.join('\n')+'\n\nUse o extrato do Mercado Pago em PDF ou CSV, sem alterar o arquivo.');return;}
+  if(!lidos.length){if(files.length)alert('Nada foi importado.\n\n'+erros.join('\n')+'\n\nUse o extrato do Mercado Pago (PDF ou CSV) ou a fatura do Nubank ou do PicPay (PDF), sem alterar o arquivo.');return;}
   prepararExtrato(lidos,erros);
 }
 function prepararExtrato(lidos,erros){
@@ -1552,24 +1660,25 @@ function prepararExtrato(lidos,erros){
   // lançamentos feitos à mão com mesma data, tipo e valor: cada um cobre só um movimento
   const manuais={};
   dados.filter(x=>!x.impId).forEach(x=>{const k=[x.data,x.tipo,x.valor.toFixed(2)].join('|');manuais[k]=(manuais[k]||0)+1;});
-  let repetidos=0;const movs=[];
+  let repetidos=filtrarParcelas(lidos);const movs=[];
   lidos.forEach(a=>a.movs.forEach(m=>{
-    if(ja.has(m.impId)){repetidos++;return;}
+    if(!m.parc&&ja.has(m.impId)){repetidos++;return;}
     ja.add(m.impId);
     const tipoM=m.v<0?'gasto':'entrada',valor=Math.round(Math.abs(m.v)*100)/100;
     const k=[m.data,tipoM,valor.toFixed(2)].join('|');
-    let manual=false;if(manuais[k]>0&&!extInterno(m.desc)){manuais[k]--;manual=true;}
+    let manual=false;if(!m.parc&&manuais[k]>0&&!extInterno(m.desc)){manuais[k]--;manual=true;}
     movs.push({...m,tipo:tipoM,valor,manual});
   }));
   const saldo=saldoDoExtrato(lidos);
   if(!movs.length){
     if(saldo){aplicarSaldoExtrato(saldo);save();renderSaldoConta();}
-    alert((repetidos?`Os ${repetidos} movimentos desse extrato já estão no app.`:'Esse extrato não tem movimentos.')+(saldo?`\n\nSaldo da conta atualizado: ${fmt(saldo.valor)} em ${saldo.data}.`:''));return;
+    alert((repetidos?`Os ${repetidos} movimentos desse arquivo já estão no app.`:'Esse arquivo não tem movimentos.')+(saldo?`\n\nSaldo da conta atualizado: ${fmt(saldo.valor)} em ${saldo.data}.`:''));return;
   }
   const g={};
   movs.forEach(m=>{
     const k=extChave(m.tipo,m.desc);
-    (g[k]=g[k]||{k,tipo:m.tipo,desc:m.desc,movs:[]}).movs.push(m);
+    const kg=k+(m.parc?'|parc':m.venc?'|fat':'');
+    (g[kg]=g[kg]||{k,tipo:m.tipo,desc:m.desc,parc:!!m.parc,movs:[]}).movs.push(m);
   });
   const grupos=Object.values(g);
   grupos.forEach(x=>{x.tot=x.movs.reduce((s,m)=>s+m.valor,0);x.cat=extSugerir(x.tipo,x.desc,x.k);});
@@ -1583,20 +1692,24 @@ function extOpcoes(g){
   const cats=[...(g.tipo==='gasto'?getCatsGasto():getCatsEntrada())];
   [g.cat,EXT_REVISAR].forEach(c=>{if(c!==EXT_IGNORAR&&!cats.includes(c))cats.push(c);});
   extImp.grupos.forEach(x=>{if(x.tipo===g.tipo&&x.cat!==EXT_IGNORAR&&!cats.includes(x.cat))cats.push(x.cat);});
-  return cats.map(c=>`<option value="${esc(c)}"${c===g.cat?' selected':''}>${c===EXT_REVISAR?'Perguntar um por um':esc(c)}</option>`).join('')+
+  return cats.map(c=>`<option value="${esc(c)}"${c===g.cat?' selected':''}>${c===EXT_REVISAR?(g.parc?'Escolher depois':'Perguntar um por um'):esc(c)}</option>`).join('')+
     `<option value="${EXT_NOVA}">+ Nova categoria...</option><option value="${EXT_IGNORAR}"${g.cat===EXT_IGNORAR?' selected':''}>Não importar</option>`;
 }
 function renderExtrato(){
   const e=extImp,ds=e.movs.map(m=>strToDate(m.data)).sort((a,b)=>a-b),f=d=>d.toLocaleDateString('pt-BR');
   document.getElementById('ext-sub').innerHTML=`${e.movs.length} movimento${e.movs.length===1?'':'s'} novo${e.movs.length===1?'':'s'}, de ${f(ds[0])} a ${f(ds[ds.length-1])}. Confira a categoria de cada grupo. O que ficar em "Perguntar um por um" o app pergunta depois de importar.`;
-  const av=[],ruins=e.lidos.filter(a=>a.confere===false),ok=e.lidos.filter(a=>a.confere===true),inv=e.lidos.reduce((s,a)=>s+a.invalidas,0);
+  const av=[],fats=e.lidos.filter(a=>a.fatura),ruins=e.lidos.filter(a=>a.confere===false),ok=e.lidos.filter(a=>a.confere===true&&!a.fatura),inv=e.lidos.reduce((s,a)=>s+a.invalidas,0);
   const caixa=(t,c)=>`<div class="hint-box" style="background:var(--${c}-bg);">${t}</div>`;
+  fats.forEach(({fatura:x})=>av.push(caixa(`✓ Fatura ${NOME_BANCO[x.banco]}, vence ${x.venc}: <strong>${fmt(x.total)}</strong>. A soma das compras bate.${x.anulados?`<br>${x.anulados} compra${x.anulados===1?' estornada ficou':'s estornadas ficaram'} de fora, porque o dinheiro voltou.`:''}${x.resto>0.01?`<br>${fmt(x.resto)} são da fatura anterior e não entram como compra nova.`:''}`,'green')));
+  const eu=normTxt(usuarioAtual.nome).split(' ')[0],outros=Object.values(Object.fromEntries(fats.map(a=>a.fatura.titular).filter(t=>t&&normTxt(t).split(' ')[0]!==eu).sort((a,b)=>a.length-b.length).map(t=>[normTxt(t).split(' ')[0],t])));
+  if(outros.length)av.push(caixa(`⚠️ Fatura em nome de <strong>${outros.map(esc).join(', ')}</strong>, mas você está no usuário <strong>${esc(usuarioAtual.nome)}</strong>. Se não for aqui, cancele e troque de usuário.`,'amber'));
+  if(fats.length)av.push(caixa('As compras contam no mês do vencimento da fatura. As parceladas vão para a aba Parcelas, com as que ainda faltam. Se o pagamento dessa fatura também estiver no extrato, não importe ele, para não contar duas vezes.','accent'));
   if(ok.length)av.push(caixa(`✓ ${ok.length} arquivo${ok.length===1?'':'s'}: a soma bate com o saldo do extrato.`,'green'));
   if(ruins.length)av.push(caixa(`⚠️ A soma não bate com o saldo do extrato em: ${ruins.map(a=>esc(a.nome)).join(', ')}. Pode faltar algum movimento.`,'red'));
   const sc=e.lidos.filter(a=>a.confere===null&&a.movs.length);
   if(sc.length)av.push(caixa(`⚠️ Sem saldo inicial e final para conferir a soma: ${sc.map(a=>esc(a.nome)).join(', ')}.`,'amber'));
   if(e.saldo)av.push(caixa(`Saldo na conta em ${e.saldo.data}: <strong>${fmt(e.saldo.valor)}</strong>. Vai aparecer em "Disponível para gastar".`,'accent'));
-  else if(!e.lidos.some(a=>a.saldo)&&!prefs.saldoConta)av.push(caixa('Esse extrato não traz o saldo da conta. Você pode informar na aba Lançar.','amber'));
+  else if(fats.length<e.lidos.length&&!e.lidos.some(a=>a.saldo)&&!prefs.saldoConta)av.push(caixa('Esse extrato não traz o saldo da conta. Você pode informar na aba Lançar.','amber'));
   if(inv)av.push(caixa(`⚠️ ${inv} linha${inv===1?' não foi lida':'s não foram lidas'}.`,'amber'));
   if(e.erros.length)av.push(caixa(`⚠️ ${e.erros.length===1?'Este arquivo ficou':'Estes arquivos ficaram'} de fora:<br>${e.erros.map(esc).join('<br>')}`,'red'));
   if(e.repetidos)av.push(caixa(`${e.repetidos} movimento${e.repetidos===1?'':'s'} já importado${e.repetidos===1?'':'s'} antes: não vai repetir.`,'accent'));
@@ -1604,7 +1717,8 @@ function renderExtrato(){
   if(nm)av.push(`<label class="dif-toggle"><input type="checkbox" id="ext-manuais" ${e.pularManuais?'checked':''} onchange="extImp.pularManuais=this.checked;totalExtrato()"/><div class="dif-toggle-switch"></div><span class="dif-toggle-label">Pular ${nm} que parece${nm===1?'':'m'} já lançado${nm===1?'':'s'} à mão (mesma data e valor)</span></label>`);
   document.getElementById('ext-avisos').innerHTML=av.join('');
   document.getElementById('ext-grupos').innerHTML=e.grupos.map((g,i)=>{
-    const nota=extInterno(g.desc)?'Dinheiro que só mudou de lugar: não é gasto nem renda':/cartao de credito|fatura/.test(normTxt(g.desc))&&g.tipo==='gasto'?'Depois de importar, dá para dividir essa fatura nas compras que você fez':'';
+    const pc=g.parc&&g.movs[0].parc;
+    const nota=pc?(g.movs.length===1?`Parcela ${pc.n} de ${pc.m}. `:'Compras parceladas. ')+(g.cat===EXT_REVISAR?'Se não escolher agora, dá para mudar na aba Parcelas':'Vai para a aba Parcelas'):extInterno(g.desc)?'Dinheiro que só mudou de lugar: não é gasto nem renda':/cartao de credito|fatura/.test(normTxt(g.desc))&&g.tipo==='gasto'?'Depois de importar, dá para dividir essa fatura nas compras que você fez':'';
     return`<div style="padding:10px 0;border-bottom:1px solid var(--border);">
       <div style="display:flex;justify-content:space-between;gap:10px;"><div style="min-width:0;"><div class="item-name" style="overflow-wrap:anywhere;">${esc(g.desc)}</div><div class="item-sub">${g.movs.length===1?g.movs[0].data:g.movs.length+' movimentos'}</div></div>
       <span class="${g.tipo==='gasto'?'val-red':'val-green'}" style="flex-shrink:0;">${g.tipo==='gasto'?'-':'+'}${fmt(g.tot)}</span></div>
@@ -1642,12 +1756,14 @@ function confirmarExtrato(){
   });
   aplicarSaldoExtrato(extImp.saldo);
   const id0=Date.now()*1000;
-  s.forEach(({m,cat},i)=>dados.push({id:id0+i,tipo:m.tipo,valor:m.valor,desc:m.desc,cat,data:m.data,dataPgto:null,cluster:null,pago:true,impId:m.impId,...(m.hora?{hora:m.hora}:{})}));
+  const hj=strToDate(todayStr());let nParc=0;
+  s.forEach(({m,cat},i)=>m.parc?(nParc++,importarParcela(m,cat,id0+i)):dados.push({id:id0+i,tipo:m.tipo,valor:m.valor,desc:m.desc,cat,data:m.data,dataPgto:m.venc&&m.tipo==='gasto'?m.venc:null,cluster:null,pago:!(m.venc&&m.tipo==='gasto'&&strToDate(m.venc)>hj),impId:m.impId,...(m.hora?{hora:m.hora}:{})}));
   persistirUsuario();refreshCatSelects();save();
   fecharExtrato();populateMes();renderResumoDia();
   switchTab('historico');
-  toast(`✓ ${s.length} lançamentos importados`);
-  abrirClassificar();
+  toast(`✓ ${s.length-nParc} lançamento${s.length-nParc===1?'':'s'}${nParc?` e ${nParc} parcelamento${nParc===1?'':'s'}`:''} importado${s.length===1?'':'s'}`);
+  fixPerguntar=true;
+  if(filaClassificar().length)abrirClassificar();else perguntarFixos();
 }
 
 // ===== CLASSIFICAR LANÇAMENTOS (um por um) =====
@@ -1660,14 +1776,15 @@ function renderAvisoCls(){
   const h=n?`<div class="card" style="border-color:var(--amber);display:flex;align-items:center;justify-content:space-between;gap:10px;">
     <div><div class="item-name">${n} lançamento${n===1?'':'s'} para classificar</div><div class="item-sub">Diga o que foi cada um</div></div>
     <button class="btn btn-accent btn-sm" style="flex-shrink:0;" onclick="abrirClassificar()">Classificar</button></div>`:'';
-  ['cls-aviso-l','cls-aviso-h'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML=h;});
+  const hf=h+avisoFixosHtml();
+  ['cls-aviso-l','cls-aviso-h'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML=hf;});
 }
 function abrirClassificar(){
   const f=filaClassificar();if(!f.length)return;
   cls={fila:f.map(x=>x.id),i:0,varios:true};carregarCls();abrirModal('modal-classificar');
 }
 function editarLancamento(id){cls={fila:[id],i:0,varios:false};carregarCls();abrirModal('modal-classificar');}
-function fecharClassificar(){cls=null;fecharModal('modal-classificar');}
+function fecharClassificar(){const v=cls?.varios;cls=null;fecharModal('modal-classificar');if(v)perguntarFixos();}
 function itemCls(){return cls&&dados.find(x=>x.id===cls.fila[cls.i]);}
 function carregarCls(){
   // pula os que já foram resolvidos junto com outro
@@ -2272,7 +2389,7 @@ function renderParcelas(){
     const valRest=p.total-(valParc*pagas);
     return`<div class="parcela-card">
       <div class="parcela-header">
-        <div><div class="parcela-nome">${p.nome}</div><span class="badge badge-blue">${p.cat}</span></div>
+        <div><div class="parcela-nome" style="overflow-wrap:anywhere;">${esc(p.nome)}</div><select aria-label="Categoria de ${esc(p.nome)}" style="width:auto;max-width:180px;margin-top:4px;font-size:12px;padding:4px 8px;" onchange="mudarCatParcela(${p.id},this.value)">${[...new Set([...getCatsGasto(),p.cat])].map(c=>`<option value="${esc(c)}"${c===p.cat?' selected':''}>${esc(c)}</option>`).join('')}</select></div>
         <div style="text-align:right;">
           <div class="parcela-total">${fmt(valParc)}/mês</div>
           <button class="del-btn" style="margin-top:4px;" onclick="deletarParcela(${p.id})">
@@ -2970,14 +3087,120 @@ function rerenderAbaAtual(){
   else if(n==='config')renderConfig();
 }
 
+// ===== COBRANÇAS QUE SE REPETEM (sugestão de gasto fixo) =====
+const _chFix=new Map();
+// nome da cobrança sem o jeito de pagar e sem números: "Pagamento com QR Pix TIM S A" → "tim s a"
+function chaveFixo(desc){
+  let c=_chFix.get(desc);
+  if(c===undefined){
+    c=normTxt(desc).replace(/^(pagamento com codigo qr|pagamento com (qr )?pix|pagamento|pix automatico|pix enviado|compra) /,'').trim();
+    // códigos com número mudam todo mês ("google one 22m"), então saem do nome
+    c=c.split(/\s+/).filter(w=>!/\d/.test(w)).join(' ')||c;
+    _chFix.set(desc,c);
+  }
+  return c;
+}
+const FIX_GENERICO=/^(conta|contas|plano|celular|internet|telefone|mensalidade|mensal|assinatura|pagamento|cartao|seguro|casa|loja|servico|servicos|google|amazon|apple|do|da|de|dos|das|e)$/;
+// o fixo tem o mesmo nome da cobrança? (o que foi criado pela sugestão guarda a chave; o digitado à mão compara as palavras)
+function nomeFixoBate(f,ch){
+  if((f.chaves||[]).includes(ch))return true;
+  const n=normTxt(f.nome).replace(/[^a-z0-9]+/g,' ').trim(),c=' '+ch.replace(/[^a-z0-9]+/g,' ').trim();
+  if(!n)return false;
+  if(c.trim()===n)return true;
+  return n.split(' ').some(w=>w.length>=3&&!FIX_GENERICO.test(w)&&c.includes(' '+w));
+}
+function valorPerto(a,b){return Math.max(a,b)<=Math.min(a,b)*1.6;}
+// fixos que já vieram na fatura ou no extrato daquele mês: vale a cobrança real, para não contar duas vezes
+function fixosCobertos(lista,mk){
+  const r=new Map();if(!lista.length)return r;
+  const reais=[...dados.filter(x=>x.impId&&x.tipo==='gasto'&&mesGasto(x)===mk).map(x=>({ch:chaveFixo(x.desc),v:x.valor})),
+    ...getParcelasMes(mk).filter(p=>p.imp).map(p=>({ch:chaveFixo(p.imp.k),v:p.valorParcela}))];
+  if(!reais.length)return r;
+  lista.forEach(f=>{
+    const c=reais.filter(x=>!x.usado&&valorPerto(x.v,f.valor)&&nomeFixoBate(f,x.ch)).sort((a,b)=>Math.abs(a.v-f.valor)-Math.abs(b.v-f.valor))[0];
+    if(c){c.usado=true;r.set(f.id,c.v);}
+  });
+  return r;
+}
+function sugestoesFixos(){
+  const nao=new Set(prefs.fixosNao||[]),g={},cur=curMes();
+  dados.forEach(x=>{
+    if(!x.impId||x.tipo!=='gasto'||x.origem||extInterno(x.desc)||ehFatura(x)||isCatInvest(x.cat))return;
+    const n=normTxt(x.desc);
+    // mercado, comida, transporte, combustível e farmácia se repetem, mas não são conta fixa
+    if(EXT_REGRAS_G.slice(1,6).some(([re])=>re.test(n)))return;
+    const ch=chaveFixo(x.desc);if(ch)(g[ch]=g[ch]||[]).push(x);
+  });
+  const out=[];
+  Object.entries(g).forEach(([ch,l])=>{
+    if(l.length<2||l.length>new Set(l.map(mesGasto)).size*2)return; // várias vezes por mês: é compra, não conta
+    // o mesmo nome pode ter duas assinaturas de preços diferentes
+    const grupos=[];
+    [...l].sort((a,b)=>a.valor-b.valor).forEach(x=>{const u=grupos[grupos.length-1];if(u&&x.valor<=u[0].valor*1.6)u.push(x);else grupos.push([x]);});
+    grupos.forEach(c=>{
+      const ms=c.map(mesGasto).sort(),ult=ms[ms.length-1];
+      if(new Set(ms).size!==ms.length||!ms.some((m,i)=>i&&addMonths(ms[i-1],1)===m)||ult<addMonths(cur,-2))return;
+      // no extrato da conta há muito Pix avulso: com só 2 meses, o valor precisa ser quase igual
+      if(ms.length<3&&!c.every(x=>x.impId.startsWith('fat|'))&&c[c.length-1].valor>c[0].valor*1.1)return;
+      c.sort((a,b)=>mesGasto(a)<mesGasto(b)?-1:1);
+      const u=c[c.length-1],id=ch+'|'+Math.round(c[0].valor);
+      if([...nao].some(k=>{const i=k.lastIndexOf('|');return k.slice(0,i)===ch&&valorPerto(+k.slice(i+1)||1,u.valor);}))return;
+      const mesmos=fixos.filter(f=>nomeFixoBate(f,ch)&&(!f.fim||mesKeyFromMY(f.fim)>=ult));
+      if(mesmos.some(f=>valorPerto(f.valor,u.valor)))return; // já está nos Fixos
+      out.push({id,ch,nome:u.desc.replace(/^(pagamento com c[oó]digo qr|pagamento com (qr )?pix|pagamento|pix autom[aá]tico|pix enviado) /i,''),valor:u.valor,cat:u.cat===EXT_REVISAR?'':u.cat,ult,itens:c,mesmo:mesmos[0]||null});
+    });
+  });
+  return out.sort((a,b)=>b.valor-a.valor);
+}
+let fixPerguntar=false,fixSug=[];
+function avisoFixosHtml(){
+  const n=sugestoesFixos().length;
+  return n?`<div class="card" style="border-color:var(--accent);display:flex;align-items:center;justify-content:space-between;gap:10px;">
+    <div><div class="item-name">${n} cobrança${n===1?' se repete':'s se repetem'} todo mês</div><div class="item-sub">Quer colocar nos gastos fixos?</div></div>
+    <button class="btn btn-accent btn-sm" style="flex-shrink:0;" onclick="abrirSugFixos()">Ver</button></div>`:'';
+}
+function perguntarFixos(){if(!fixPerguntar)return;fixPerguntar=false;if(sugestoesFixos().length)abrirSugFixos();}
+function abrirSugFixos(){fixSug=sugestoesFixos();if(!fixSug.length)return;renderSugFixos();abrirModal('modal-sugfixos');}
+function renderSugFixos(){
+  const curto=mk=>mesLabel(mk);
+  document.getElementById('sugfix-lista').innerHTML=fixSug.map((s,i)=>`<div style="padding:12px 0;border-bottom:1px solid var(--border);">
+    <div style="display:flex;gap:8px;align-items:center;"><input type="text" aria-label="Nome do gasto fixo" maxlength="60" value="${esc(s.nome)}" oninput="fixSug[${i}].nome=this.value" style="flex:1;min-width:0;font-size:14px;padding:8px 10px;"/><span class="val-red" style="flex-shrink:0;">-${fmt(s.valor)}</span></div>
+    <div class="item-sub" style="margin:6px 0;line-height:1.5;">Vimos em ${s.itens.length} meses: ${s.itens.slice(-4).map(x=>`${curto(mesGasto(x))} (${fmt(x.valor)})`).join(', ')}</div>
+    <select aria-label="Categoria" onchange="fixSug[${i}].cat=this.value" style="font-size:13px;padding:8px 10px;margin-bottom:8px;"><option value="">Escolha a categoria</option>${[...new Set([...getCatsGasto(),s.cat].filter(c=>c&&c!==EXT_REVISAR))].map(c=>`<option value="${esc(c)}"${c===s.cat?' selected':''}>${esc(c)}</option>`).join('')}</select>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;"><button class="btn btn-accent btn-sm" onclick="aceitarSugFixo(${i})">Colocar nos fixos</button>
+    ${s.mesmo?`<button class="btn btn-outline btn-sm" onclick="ligarSugFixo(${i})">Já tenho: é "${esc(s.mesmo.nome)}"</button>`:''}
+    <button class="btn btn-outline btn-sm" onclick="recusarSugFixo(${i})">Não é fixo</button></div></div>`).join('');
+}
+function fimSugFixo(i,msg){
+  fixSug.splice(i,1);save();toast(msg);
+  if(fixSug.length)renderSugFixos();else fecharModal('modal-sugfixos');
+  renderAvisoCls();rerenderAbaAtual();
+}
+function aceitarSugFixo(i){
+  const s=fixSug[i];if(!s)return;
+  if(!s.cat){toast('⚠ Escolha a categoria');return;}
+  const[a,m]=s.ult.split('-');
+  fixos.push({id:novoId(),nome:s.nome.trim()||'Gasto fixo',valor:s.valor,cat:s.cat,inicio:`${m}/${a}`,fim:null,chaves:[s.ch]});
+  fimSugFixo(i,'✓ Colocado nos fixos');
+}
+// o fixo já existia com outro valor: passa a valer o da última cobrança
+function ligarSugFixo(i){
+  const s=fixSug[i],f=s&&fixos.find(x=>x.id===s.mesmo?.id);if(!f)return;
+  f.chaves=[...new Set([...(f.chaves||[]),s.ch])];f.valor=s.valor;
+  fimSugFixo(i,'✓ Fixo atualizado para '+fmt(s.valor));
+}
+function recusarSugFixo(i){const s=fixSug[i];if(!s)return;prefs.fixosNao=[...(prefs.fixosNao||[]),s.id];fimSugFixo(i,'Certo, não pergunto mais desse');}
+
 // ===== GASTOS FIXOS =====
-function getFixosMes(mk){
+function fixosAtivos(mk){
   return fixos.filter(f=>{
     const ini=mesKeyFromMY(f.inicio);
     const fim=f.fim?mesKeyFromMY(f.fim):null;
     return mk>=ini&&(!fim||mk<=fim);
   });
 }
+// fixos que ainda contam no mês: sem os que já vieram na fatura ou no extrato
+function getFixosMes(mk){const l=fixosAtivos(mk),c=fixosCobertos(l,mk);return c.size?l.filter(f=>!c.has(f.id)):l;}
 function getTotalFixosMes(mk){return getFixosMes(mk).reduce((s,f)=>s+f.valor,0);}
 
 function populateFixCat(){
@@ -3010,13 +3233,14 @@ function deletarFixo(id){
 function renderFixos(){
   const el=document.getElementById('fixos-list');
   if(!el)return;
-  if(!fixos.length){el.innerHTML='<div class="card"><div class="empty">Nenhum gasto fixo cadastrado.</div></div>';return;}
-  el.innerHTML=fixos.map(f=>`
+  const av=avisoFixosHtml(),mk=curMes(),cob=fixosCobertos(fixosAtivos(mk),mk);
+  if(!fixos.length){el.innerHTML=av+'<div class="card"><div class="empty">Nenhum gasto fixo cadastrado.</div></div>';return;}
+  el.innerHTML=av+fixos.map(f=>`
     <div class="card">
       <div class="item-row">
         <div>
-          <div class="item-name">${f.nome}</div>
-          <div class="item-sub"><span class="badge badge-blue">${f.cat}</span> &nbsp; ${f.inicio}${f.fim?' → '+f.fim:' → sem fim'}</div>
+          <div class="item-name" style="overflow-wrap:anywhere;">${esc(f.nome)}</div>
+          <div class="item-sub"><span class="badge badge-blue">${esc(f.cat)}</span> &nbsp; ${f.inicio}${f.fim?' → '+f.fim:' → sem fim'}</div>${cob.has(f.id)?`<div class="item-sub" style="margin-top:4px;">✓ Já veio este mês: ${fmt(cob.get(f.id))}. Não conta duas vezes</div>`:''}
         </div>
         <div style="display:flex;align-items:center;gap:10px;">
           <span class="val-red">-${fmt(f.valor)}</span>
