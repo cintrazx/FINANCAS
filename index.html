@@ -429,7 +429,7 @@ input:disabled{opacity:.6;}
   <div class="user-sub">Quem vai usar agora?</div>
   <div class="user-cards" id="user-cards"></div>
   <div class="user-links" id="user-links"></div>
-  <div style="position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:var(--text3);">versão 2.7</div>
+  <div style="position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:var(--text3);">versão 2.8</div>
 </div>
 
 <!-- TELA DE ONBOARDING (nova usuária) -->
@@ -477,7 +477,7 @@ input:disabled{opacity:.6;}
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
     </button>
     <div class="modal-title">☁️ Sincronização</div>
-    <div class="modal-sub" id="sync-modal-sub">Seus dados ficam salvos na nuvem e sincronizam entre dispositivos.</div>
+    <div class="modal-sub" id="sync-modal-sub">Seus dados vão para a nuvem protegidos com senha e sincronizam entre aparelhos.</div>
     <div id="sync-modal-body"></div>
   </div>
 </div>
@@ -1015,7 +1015,7 @@ input:disabled{opacity:.6;}
         </div>
       </div>
       <div style="text-align:center;padding:16px 0;font-size:11px;color:var(--text3);">
-        Minhas Finanças v2.7 · Dados salvos localmente no aparelho
+        Minhas Finanças v2.8 · Dados salvos localmente no aparelho
       </div>
     </div>
 
@@ -1961,7 +1961,7 @@ async function apagarTudo(modo){
   criarSnapshot('Antes de apagar tudo');
   if(modo==='local'&&getSyncBinId()){
     // só aqui: solta a nuvem ANTES de apagar, para nada ser enviado
-    localStorage.removeItem(syncStorageKey(usuarioAtual.id));
+    esquecerSync(usuarioAtual.id);
     pararSyncTimer();
     document.getElementById('sync-indicator').style.display='none';
   }
@@ -1969,10 +1969,11 @@ async function apagarTudo(modo){
   delete prefs.saldoConta;
   if(modo==='todos')syncApagadoEm=Date.now(); // marca a exclusão como intencional
   save();
-  if(modo==='todos'){await syncPush();syncApagadoEm=null;}
+  let foi=true;
+  if(modo==='todos'){await syncPush(true);foi=!syncErro&&!!getCofre();syncApagadoEm=null;}
   populateMes();renderResumoDia();renderParcelas();
   fecharModal('modal-apagar');
-  toast(modo==='todos'?'Dados apagados em todos os aparelhos.':'Dados apagados deste aparelho.');
+  toast(modo==='todos'?(foi?'Dados apagados em todos os aparelhos.':'⚠ Apagado daqui, mas não consegui apagar da nuvem.'):'Dados apagados deste aparelho.');
   switchTab('lancar');
 }
 
@@ -3979,7 +3980,7 @@ function confirmarExcluirUsuario(comBackup){
   if(comBackup)baixarBackupUsuario(d);
   // apaga os dados deste usuário neste aparelho
   SUFIXOS_USUARIO.forEach(t=>localStorage.removeItem(storageKey(uid,t)));
-  localStorage.removeItem(syncStorageKey(uid));
+  esquecerSync(uid);
   if(uid==='sergio'){
     localStorage.removeItem('cf_dados');localStorage.removeItem('cf_parcelas'); // dados antigos sem prefixo
     const oc=getOcultos();if(!oc.includes('sergio'))oc.push('sergio');
@@ -4024,8 +4025,10 @@ function iniciarApp(){
   switchTab('lancar');
   // iniciar sync se já configurado
   if(getSyncBinId()){
+    syncErro='';syncConflito=false;lastSyncHash='';_ultPull=Date.now();
     iniciarSyncTimer();
     syncPull(); // pull imediato ao abrir
+    if(!getCofre())setTimeout(()=>{if(usuarioAtual&&getSyncBinId()&&!getCofre()&&!document.querySelector('.modal-overlay:not(.hidden)'))abrirModalSync();},900);
   } else {
     document.getElementById('sync-indicator').style.display='none';
   }
@@ -4202,27 +4205,79 @@ function setSyncIndicator(state,label){
 function syncPendente(){return localStorage.getItem(storageKey(usuarioAtual.id,'pend'))==='1';}
 function limparPendente(){localStorage.removeItem(storageKey(usuarioAtual.id,'pend'));}
 
-async function syncPush(forcar){
-  const binId=getSyncBinId();
+// ===== COFRE: os dados vão compactados e cifrados para a nuvem =====
+// chave = senha de 4 dígitos + segredo aleatório do código de sync. O segredo nunca vai para a nuvem:
+// sem ele, conhecer a chave da API (que é pública neste arquivo) não basta para testar as 10 mil senhas.
+let syncErro='';
+function syncCofreKey(uid){return`cf_sync_cofre_${uid}`;}
+function getCofre(){try{return JSON.parse(localStorage.getItem(syncCofreKey(usuarioAtual.id)));}catch{return null;}}
+function setCofre(c){localStorage.setItem(syncCofreKey(usuarioAtual.id),JSON.stringify(c));}
+function syncAntigoKey(uid){return`cf_sync_antigo_${uid}`;}
+function esquecerSync(uid){[syncStorageKey,syncCofreKey,syncAntigoKey].forEach(f=>localStorage.removeItem(f(uid)));}
+function paraB64(buf){const b=new Uint8Array(buf);let s='';for(let i=0;i<b.length;i+=8192)s+=String.fromCharCode(...b.subarray(i,i+8192));return btoa(s);}
+function deB64(t){return Uint8Array.from(atob(t),c=>c.charCodeAt(0));}
+function aleatorioHex(n){return[...crypto.getRandomValues(new Uint8Array(n))].map(b=>b.toString(16).padStart(2,'0')).join('');}
+async function criarCofre(senha,seg,sal){
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(senha+':'+seg),'PBKDF2',false,['deriveBits']);
+  const bits=await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:deB64(sal),iterations:310000},base,256);
+  return{k:paraB64(bits),sal,seg};
+}
+function chaveCofre(c){return crypto.subtle.importKey('raw',deB64(c.k),'AES-GCM',false,['encrypt','decrypt']);}
+async function passarPor(bytes,T){return new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(T)).arrayBuffer());}
+async function cifrar(obj,c){
+  let b=new TextEncoder().encode(JSON.stringify(obj)),z=0;
+  if(window.CompressionStream){b=await passarPor(b,new CompressionStream('gzip'));z=1;}
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  return{cofre:1,z,sal:c.sal,iv:paraB64(iv),ts:Date.now(),c:paraB64(await crypto.subtle.encrypt({name:'AES-GCM',iv},await chaveCofre(c),b))};
+}
+async function decifrar(env,c){
+  let b;
+  try{b=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:deB64(env.iv)},await chaveCofre(c),deB64(env.c)));}
+  catch{throw new Error('SENHA');}
+  if(env.z){
+    if(!window.DecompressionStream)throw new Error('Este navegador é antigo demais para a sincronização. Atualize o navegador');
+    b=await passarPor(b,new DecompressionStream('gzip'));
+  }
+  return JSON.parse(new TextDecoder().decode(b));
+}
+async function jbin(caminho,op={}){
+  let res;
+  try{res=await fetch(JBIN_URL+caminho,{...op,headers:{'X-Master-Key':JBIN_KEY,...(op.headers||{})}});}
+  catch{throw new Error('Sem conexão com a nuvem. Confira a internet ou se o antivírus está bloqueando');}
+  if(res.ok)return res.json();
+  let m='';try{m=(await res.json()).message||'';}catch{}
+  if(res.status===404)throw new Error('Esse código não existe mais na nuvem. Se você trocou o código em outro aparelho, desconecte e entre com o novo');
+  if(/100 ?kb|size|large/i.test(m)||res.status===413)throw new Error('Os dados passaram do tamanho que a nuvem grátis aceita');
+  if(/request|limit|quota|exhaust/i.test(m)||res.status===429)throw new Error('O limite de uso da nuvem grátis acabou');
+  throw new Error(`A nuvem recusou (erro ${res.status}${m?': '+m.slice(0,120):''})`);
+}
+function lerNuvem(id){return jbin(`/${id}/latest`,{headers:{'X-Bin-Meta':'false'}});}
+function falhaSync(e){
+  syncErro=e.message==='SENHA'?'Os dados da nuvem não abrem com a senha deste aparelho. Desconecte e entre com o código e a senha de novo':e.message;
+  console.warn('Sync:',syncErro);setSyncIndicator('err','Erro sync');
+}
+let _filaSync=Promise.resolve();
+// um envio por vez, na ordem: um envio antigo e lento nunca passa por cima do mais novo
+function syncPush(forcar){_filaSync=_filaSync.then(()=>enviarSync(forcar)).catch(falhaSync);return _filaSync;}
+
+async function enviarSync(forcar){
+  if(!usuarioAtual)return;
+  const binId=getSyncBinId(),uid=usuarioAtual.id;
   if(!binId||syncConflito)return;
+  const cofre=getCofre();
+  if(!cofre){setSyncIndicator('err','Criar senha');return;} // sem senha, nada mais sai daqui
   const hash=dataHash();
   if(hash===lastSyncHash&&!forcar){limparPendente();return;} // nada mudou
   // nunca envia um aparelho vazio por cima da nuvem, a não ser na exclusão intencional
   if(!syncApagadoEm&&totalRegistros({dados,parcelas,fixos,investimentos})===0)return;
   setSyncIndicator('syncing','Salvando...');
-  try{
-    const payload=syncPayload();
-    const res=await fetch(`${JBIN_URL}/${binId}`,{
-      method:'PUT',
-      headers:{'Content-Type':'application/json','X-Master-Key':JBIN_KEY},
-      body:JSON.stringify(payload)
-    });
-    if(!res.ok)throw new Error('HTTP '+res.status);
-    lastSyncHash=hash;
-    if(dataHash()===hash)limparPendente();
-    setSyncIndicator('ok','Salvo ✓');
-    atualizarCfgSyncStatus();
-  }catch{setSyncIndicator('err','Erro sync');}
+  const env=await cifrar(syncPayload(),cofre);
+  await jbin('/'+binId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(env)});
+  if(usuarioAtual?.id!==uid)return; // trocou de usuário no meio: a pendência do outro continua marcada
+  lastSyncHash=hash;syncErro='';
+  if(dataHash()===hash)limparPendente();
+  setSyncIndicator('ok','Salvo ✓');
+  atualizarCfgSyncStatus();
 }
 
 async function syncPull(){
@@ -4233,12 +4288,17 @@ async function syncPull(){
     if(syncPendente())return false; // não conseguiu enviar: mantém os dados daqui
   }
   setSyncIndicator('syncing','Sincronizando...');
+  const uid=usuarioAtual.id,antes=dataHash(),cofre=getCofre();
   try{
-    const res=await fetch(`${JBIN_URL}/${binId}/latest`,{
-      headers:{'X-Master-Key':JBIN_KEY,'X-Bin-Meta':false}
-    });
-    if(!res.ok){setSyncIndicator('err','Erro sync');return false;}
-    const remote=await res.json();
+    let remote=await lerNuvem(binId);
+    if(remote.cofre){if(!cofre)throw new Error('SENHA');remote=await decifrar(remote,cofre);}
+    else if(cofre)throw new Error('A cópia da nuvem foi trocada por uma sem senha. Nada foi alterado neste aparelho');
+    if(!Array.isArray(remote.dados))throw new Error('A cópia da nuvem está em um formato que não reconheço');
+    // trocou de usuário ou mudou algo enquanto baixava: não mexe
+    if(usuarioAtual?.id!==uid||getSyncBinId()!==binId)return false;
+    if(dataHash()!==antes){setSyncIndicator('ok','Atualizado ✓');return false;}
+    syncErro='';
+    const pronto=()=>cofre?setSyncIndicator('ok','Atualizado ✓'):setSyncIndicator('err','Criar senha');
     // PROTEÇÃO: nuvem vazia e este aparelho com dados → pergunta antes de apagar qualquer coisa
     const nLocal=totalRegistros({dados,parcelas,fixos,investimentos});
     if(nLocal>0&&totalRegistros(remote)===0){
@@ -4277,51 +4337,42 @@ async function syncPull(){
       lastSyncHash=remoteHash;
       // re-render aba atual
       populateMes();renderResumoDia();renderParcelas();rerenderAbaAtual();
-      setSyncIndicator('ok','Atualizado ✓');
+      pronto();
       return true;
     }
     lastSyncHash=localHash;
-    setSyncIndicator('ok','Atualizado ✓');
+    pronto();
     return false;
-  }catch{setSyncIndicator('err','Erro sync');return false;}
+  }catch(e){if(usuarioAtual?.id===uid)falhaSync(e);return false;}
 }
 
-async function criarBin(){
-  const payload=syncPayload();
-  const res=await fetch(JBIN_URL,{
-    method:'POST',
-    headers:{'Content-Type':'application/json','X-Master-Key':JBIN_KEY,'X-Bin-Private':'true','X-Bin-Name':usuarioAtual.nome},
-    body:JSON.stringify(payload)
-  });
-  const data=await res.json();
-  console.log('JSONBin create response:',JSON.stringify(data));
-  if(!res.ok) throw new Error('HTTP '+res.status+': '+JSON.stringify(data));
-  return data.metadata?.id||null;
-}
-
-async function entrarComCodigo(codigo){
-  // codigo = binId direto
-  const binId=codigo.trim();
+// código = endereço na nuvem + segredo; os códigos antigos (sem senha) não têm segredo
+async function entrarComCodigo(codigo,senha){
+  const p=codigo.replace(/\s+/g,'').match(/^([a-f0-9]{24})(?:-([a-f0-9]{32}))?$/i);
+  if(!p)return'Código incompleto. Copie de novo no outro aparelho';
+  const binId=p[1],seg=p[2]?.toLowerCase();
+  if(seg&&!/^\d{4}$/.test(senha))return'A senha tem 4 números';
   setSyncIndicator('syncing','Verificando...');
   try{
-    const res=await fetch(`${JBIN_URL}/${binId}/latest`,{
-      headers:{'X-Master-Key':JBIN_KEY,'X-Bin-Meta':false}
-    });
-    if(!res.ok)throw new Error('not found');
-    const remote=await res.json();
-    if(!remote.dados)throw new Error('invalid');
+    let remote=await lerNuvem(binId),cofre=null;
+    if(remote.cofre){
+      if(!seg)throw new Error('Esse código está incompleto. Copie de novo no outro aparelho');
+      cofre=await criarCofre(senha,seg,remote.sal);remote=await decifrar(remote,cofre);
+    }else if(seg)throw new Error('A cópia da nuvem não está protegida por senha. Confira o código');
+    if(!Array.isArray(remote.dados))throw new Error('Esse código não é deste app');
+    const ligar=()=>{esquecerSync(usuarioAtual.id);if(cofre)setCofre(cofre);setSyncBinId(binId);syncConflito=false;syncErro='';};
     const nLocal=totalRegistros({dados,parcelas,fixos,investimentos}),nRemoto=totalRegistros(remote);
     if(nLocal>0&&nRemoto===0){
       // nuvem vazia: oferece enviar os dados deste aparelho para ela
       if(!confirm(`A nuvem desse código está vazia, e ${usuarioAtual.nome} tem ${nLocal} registro(s) neste aparelho.\n\nConectar e enviar os dados deste aparelho para a nuvem?`)){setSyncIndicator('','');document.getElementById('sync-indicator').style.display='none';return'cancelado';}
-      setSyncBinId(binId);syncConflito=false;
+      ligar();
       await syncPush(true);
-      iniciarSyncTimer();setSyncIndicator('ok','Conectado ✓');atualizarCfgSyncStatus();
+      iniciarSyncTimer();if(cofre&&!syncErro)setSyncIndicator('ok','Conectado ✓');atualizarCfgSyncStatus();
       return true;
     }
     if(nLocal>0)criarSnapshot('Antes de conectar um código de sync');
     if(nLocal>0&&!confirm(`Atenção: ${usuarioAtual.nome} já tem ${nLocal} registro(s) neste aparelho.\n\nConectar a esse código vai SUBSTITUIR esses dados pelos ${nRemoto} registro(s) da nuvem${remote.usuario?.nome?' ('+remote.usuario.nome+')':''}.\n\nSe esse código for de outra pessoa, cancele e crie um usuário separado para ela.\n\nContinuar?`)){setSyncIndicator('','');document.getElementById('sync-indicator').style.display='none';return'cancelado';}
-    setSyncBinId(binId);
+    ligar();
     dados=remote.dados||[];
     parcelas=remote.parcelas||[];
     fixos=remote.fixos??fixos;
@@ -4333,24 +4384,26 @@ async function entrarComCodigo(codigo){
       usuarioAtual.catsEntrada=remote.usuario.catsEntrada||usuarioAtual.catsEntrada;
       persistirUsuario();refreshCatSelects();
     }
-    save();
+    save();limparPendente();
     lastSyncHash=dataHash();
     iniciarSyncTimer();
-    setSyncIndicator('ok','Conectado ✓');
+    if(cofre)setSyncIndicator('ok','Conectado ✓');else setSyncIndicator('err','Criar senha');
     atualizarCfgSyncStatus();
     populateMes();renderResumoDia();renderParcelas();
     return true;
-  }catch{
-    setSyncIndicator('err','Código inválido');
-    return false;
+  }catch(e){
+    document.getElementById('sync-indicator').style.display='none';
+    return e.message==='SENHA'?'Senha errada, ou código de outra pessoa':e.message;
   }
 }
 
+let _ultPull=0;
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&syncTimer&&usuarioAtual&&Date.now()-_ultPull>60000){_ultPull=Date.now();syncPull();}});
 function iniciarSyncTimer(){
   if(syncTimer)clearInterval(syncTimer);
   if(!getSyncBinId())return;
-  // pull a cada 60s quando tem bin configurado
-  syncTimer=setInterval(()=>syncPull(),60000);
+  // a nuvem grátis tem limite de pedidos: só busca com o app visível, a cada 3 min e ao voltar para ele
+  syncTimer=setInterval(()=>{if(!document.hidden){_ultPull=Date.now();syncPull();}},180000);
 }
 
 function pararSyncTimer(){
@@ -4361,7 +4414,7 @@ function atualizarCfgSyncStatus(){
   const el=document.getElementById('cfg-sync-status');
   if(!el)return;
   const binId=getSyncBinId();
-  el.textContent=binId?'Ativo — código: '+binId.slice(-6).toUpperCase():'Não configurado';
+  el.textContent=!binId?'Não configurado':!getCofre()?'Pausado: crie a senha':syncErro?'Com erro: toque para ver':'Ativo, com senha';
 }
 
 // hook: após cada save(), fazer push automático
@@ -4382,82 +4435,121 @@ function abrirModalSync(){
   abrirModal('modal-sync');
 }
 
-function renderSyncModal(tab='novo'){
-  const binId=getSyncBinId();
-  const temSync=!!binId;
+function campoSenha(id,rot){return`<div class="form-group"><label for="${id}">${rot}</label><input type="password" id="${id}" inputmode="numeric" autocomplete="off" maxlength="4" placeholder="4 números" style="text-align:center;letter-spacing:8px;font-size:20px;"/></div>`;}
+function lerSenhaNova(){
+  const a=document.getElementById('sync-s1').value,b=document.getElementById('sync-s2').value;
+  if(!/^\d{4}$/.test(a)){toast('⚠ A senha precisa ter 4 números');return null;}
+  if(a!==b){toast('⚠ As duas senhas estão diferentes');return null;}
+  return a;
+}
+function codigoSync(){return getSyncBinId()+'-'+getCofre().seg;}
 
-  if(temSync){
-    document.getElementById('sync-modal-body').innerHTML=`
+function renderSyncModal(tab='novo'){
+  const binId=getSyncBinId(),cofre=getCofre(),corpo=document.getElementById('sync-modal-body');
+  const erro=syncErro&&binId?`<div class="hint-box" style="background:var(--red-bg);">⚠️ ${esc(syncErro)}.<br>Seus dados continuam salvos neste aparelho.</div>`:'';
+  const desligar=`<div style="margin-top:10px;"><button class="btn btn-outline" style="color:var(--red);border-color:rgba(248,113,113,.3);" onclick="desconectarSync()">Desconectar sync</button></div>`;
+  const novaSenha=campoSenha('sync-s1','Senha de 4 números')+campoSenha('sync-s2','Repita a senha')+
+    `<div class="item-sub" style="line-height:1.6;margin-bottom:12px;">Guarde bem: se esquecer, a cópia da nuvem não abre mais. Os dados deste aparelho e o backup continuam valendo.</div>`;
+  if(binId&&!cofre){
+    corpo.innerHTML=`<div class="hint-box" style="background:var(--amber-bg);">🔒 <strong>A sincronização agora usa senha.</strong> Está pausada neste aparelho até você criar uma. Seus dados continuam salvos aqui.</div>
+      ${novaSenha}
+      <button class="btn btn-accent" onclick="ativarSyncNovo()">Criar senha e sincronizar</button>
+      <div class="item-sub" style="line-height:1.6;margin:14px 0 8px;">Já criou a senha em outro aparelho? Então não crie outra aqui: entre com o código novo.</div>
+      <button class="btn btn-outline" onclick="usarCodigoNovo()">Já tenho o código novo</button>${desligar}`;
+  }else if(binId){
+    const antigo=localStorage.getItem(syncAntigoKey(usuarioAtual.id));
+    corpo.innerHTML=`${erro}
+      ${antigo?`<div class="hint-box" style="background:var(--amber-bg);">A cópia antiga, <strong>sem senha</strong>, ainda está na nuvem. Quando os outros aparelhos estiverem com o código novo, apague ela.<button class="btn btn-outline btn-sm" style="margin-top:8px;display:block;" onclick="apagarNuvemAntiga(this)">Apagar cópia antiga</button></div>`:''}
       <div class="sync-code-box">
-        <div style="font-family:var(--mono);font-size:13px;color:var(--accent2);word-break:break-all;letter-spacing:1px;">${binId}</div>
+        <div style="font-family:var(--mono);font-size:12px;color:var(--accent2);word-break:break-all;">${esc(codigoSync())}</div>
         <div class="sync-code-label" style="margin-top:8px;">Seu código de sync</div>
       </div>
-      <button class="btn btn-outline" style="margin-bottom:10px;" onclick="navigator.clipboard.writeText('${binId}').then(()=>toast('✓ Código copiado!'))">📋 Copiar código</button>
+      <button class="btn btn-outline" style="margin-bottom:10px;" onclick="navigator.clipboard.writeText(codigoSync()).then(()=>toast('✓ Código copiado!'))">📋 Copiar código</button>
       <div style="font-size:12px;color:var(--text3);line-height:1.6;margin-bottom:16px;">
-        📱 Em outro dispositivo: abra o app → mesmo usuário → <strong style="color:var(--text2);">Config → Sincronização → Configurar → Tenho um código</strong> → cole o código acima.
+        📱 Em outro aparelho: abra o app → mesmo usuário → <strong style="color:var(--text2);">Config → Sincronização → Configurar → Tenho um código</strong> → cole o código e digite a senha. Não mande o código e a senha na mesma mensagem.
       </div>
-      <button class="btn btn-outline" onclick="syncPull().then(r=>toast(r?'✓ Dados atualizados!':'✓ Já está atualizado'))">🔄 Sincronizar agora</button>
-      <div style="margin-top:10px;">
-        <button class="btn btn-outline" style="color:var(--red);border-color:rgba(248,113,113,.3);" onclick="desconectarSync()">Desconectar sync</button>
-      </div>`;
-  } else {
-    document.getElementById('sync-modal-body').innerHTML=`
+      <button class="btn btn-outline" onclick="sincronizarAgora()">🔄 Sincronizar agora</button>${desligar}`;
+  }else{
+    corpo.innerHTML=`
       <div class="sync-tabs">
         <button class="sync-tab ${tab==='novo'?'active':''}" onclick="renderSyncModal('novo')">Criar novo</button>
         <button class="sync-tab ${tab==='entrar'?'active':''}" onclick="renderSyncModal('entrar')">Tenho um código</button>
       </div>
       ${tab==='novo'?`
-        <div style="font-size:13px;color:var(--text2);line-height:1.6;margin-bottom:16px;">
-          Cria um código único para este usuário. Use esse código para conectar outros dispositivos.
-        </div>
+        <div style="font-size:13px;color:var(--text2);line-height:1.6;margin-bottom:16px;">Cria um código só deste usuário. Com o código e a senha, você conecta outros aparelhos.</div>
+        ${novaSenha}
         <button class="btn btn-accent" onclick="ativarSyncNovo()">☁️ Criar e conectar à nuvem</button>
       `:`
-        <div style="font-size:13px;color:var(--text2);line-height:1.6;margin-bottom:12px;">
-          Cole o código do outro dispositivo (Config → Sincronização → Copiar código).
-        </div>
-        <div class="form-group">
-          <input type="text" id="inp-sync-code" placeholder="Cole o código aqui..." style="font-size:12px;font-family:var(--mono);word-break:break-all;"/>
-        </div>
+        <div style="font-size:13px;color:var(--text2);line-height:1.6;margin-bottom:12px;">No outro aparelho: Config → Sincronização → Copiar código.</div>
+        <div class="form-group"><label for="inp-sync-code">Código</label><input type="text" id="inp-sync-code" autocomplete="off" placeholder="Cole o código aqui..." style="font-size:12px;font-family:var(--mono);"/></div>
+        ${campoSenha('sync-s1','Senha de 4 números')}
         <button class="btn btn-accent" onclick="ativarSyncCodigo()">Conectar</button>
       `}`;
   }
 }
+async function sincronizarAgora(){
+  const r=await syncPull();
+  toast(syncErro?'⚠ '+syncErro:r?'✓ Dados atualizados!':'✓ Já está atualizado');renderSyncModal();
+}
+function usarCodigoNovo(){
+  esquecerSync(usuarioAtual.id);pararSyncTimer();
+  document.getElementById('sync-indicator').style.display='none';atualizarCfgSyncStatus();renderSyncModal('entrar');
+}
+async function apagarNuvemAntiga(btn){
+  const k=syncAntigoKey(usuarioAtual.id),id=localStorage.getItem(k);
+  if(!id||id===getSyncBinId())return;
+  if(!confirm('Apagar da nuvem a cópia antiga, sem senha? Não dá para desfazer.\n\nOs dados deste aparelho e a cópia nova, com senha, continuam. Aparelhos com o código antigo param de sincronizar.'))return;
+  btn.disabled=true;
+  try{await jbin('/'+id,{method:'DELETE'});}
+  catch(e){if(!/não existe mais/.test(e.message)){toast('⚠ '+e.message);btn.disabled=false;return;}}
+  localStorage.removeItem(k);toast('✓ Cópia antiga apagada da nuvem');renderSyncModal();
+}
 
+// cria a cópia cifrada; se já havia sync sem senha, troca para a nova só depois de conferir que ela abre
 async function ativarSyncNovo(){
-  const btn=document.querySelector('#sync-modal-body .btn-accent');
-  if(btn){btn.disabled=true;btn.textContent='Criando...';}
+  const senha=lerSenhaNova();if(!senha)return;
+  const btn=document.querySelector('#sync-modal-body .btn-accent'),txt=btn.textContent,uid=usuarioAtual.id;
+  btn.disabled=true;btn.textContent='Criando...';
   try{
-    const binId=await criarBin();
-    if(!binId)throw new Error();
-    setSyncBinId(binId);
-    lastSyncHash=dataHash();
-    iniciarSyncTimer();
-    setSyncIndicator('ok','Conectado ✓');
-    atualizarCfgSyncStatus();
-    renderSyncModal();
-    toast('✓ Sync ativado! Código: '+binId.slice(-6).toUpperCase());
+    const antigo=getSyncBinId();
+    // traz antes o que outro aparelho tiver enviado; se há mudança daqui sem enviar, vale a daqui
+    if(antigo&&!syncPendente()){
+      await syncPull();
+      if(syncConflito)throw new Error('Responda primeiro a pergunta sobre a nuvem vazia');
+      if(syncErro&&!/não existe mais/.test(syncErro))throw new Error(syncErro);
+    }
+    const cofre=await criarCofre(senha,aleatorioHex(16),paraB64(crypto.getRandomValues(new Uint8Array(16))));
+    const hash=dataHash(),dado=syncPayload(),res=await jbin('',{method:'POST',headers:{'Content-Type':'application/json','X-Bin-Private':'true','X-Bin-Name':'financas'},body:JSON.stringify(await cifrar(dado,cofre))});
+    const id=res.metadata?.id;if(!id)throw new Error('A nuvem não devolveu o código');
+    const volta=await decifrar(await lerNuvem(id),cofre);
+    if(JSON.stringify(volta)!==JSON.stringify(dado))throw new Error('A cópia da nuvem não conferiu. Nada foi trocado');
+    if(usuarioAtual?.id!==uid)throw new Error('O usuário mudou no meio. Tente de novo');
+    if(antigo)localStorage.setItem(syncAntigoKey(uid),antigo);
+    setCofre(cofre);setSyncBinId(id);
+    lastSyncHash=hash;syncErro='';syncConflito=false;
+    if(dataHash()===hash)limparPendente();else syncPush();
+    iniciarSyncTimer();setSyncIndicator('ok','Conectado ✓');atualizarCfgSyncStatus();renderSyncModal();
+    toast('✓ Sincronização protegida com senha');
   }catch(e){
-    console.error('Sync create error:',e);
-    toast('⚠ Erro: '+e.message);
-    if(btn){btn.disabled=false;btn.textContent='☁️ Criar e conectar à nuvem';}
+    console.warn('Sync:',e.message);toast('⚠ '+e.message);
+    btn.disabled=false;btn.textContent=txt;
   }
 }
 
 async function ativarSyncCodigo(){
-  const inp=document.getElementById('inp-sync-code');
-  const binId=(inp?.value||'').trim();
-  if(!binId){toast('⚠ Cole o código');return;}
+  const codigo=(document.getElementById('inp-sync-code')?.value||'').trim(),senha=document.getElementById('sync-s1').value;
+  if(!codigo){toast('⚠ Cole o código');return;}
   const btn=document.querySelector('#sync-modal-body .btn-accent');
-  if(btn){btn.disabled=true;btn.textContent='Verificando...';}
-  const ok=await entrarComCodigo(binId);
-  if(ok==='cancelado'){if(btn){btn.disabled=false;btn.textContent='Conectar';}return;}
-  if(ok){renderSyncModal();toast('✓ Sincronizado com sucesso!');}
-  else{toast('⚠ Código inválido ou sem conexão');if(btn){btn.disabled=false;btn.textContent='Conectar';}}
+  btn.disabled=true;btn.textContent='Verificando...';
+  const ok=await entrarComCodigo(codigo,senha);
+  if(ok===true){renderSyncModal();if(getCofre())toast('✓ Sincronizado com sucesso!');return;}
+  if(ok!=='cancelado')toast('⚠ '+ok);
+  btn.disabled=false;btn.textContent='Conectar';
 }
 
 function desconectarSync(){
-  if(!confirm('Desconectar sync? Os dados locais são mantidos.'))return;
-  localStorage.removeItem(syncStorageKey(usuarioAtual.id));
+  if(!confirm('Desconectar sync? Os dados locais são mantidos.'+(getCofre()?'\n\nPara conectar de novo você vai precisar do código e da senha. Copie o código antes.':'')))return;
+  esquecerSync(usuarioAtual.id);syncErro='';
   pararSyncTimer();
   setSyncIndicator('','');
   document.getElementById('sync-indicator').style.display='none';
