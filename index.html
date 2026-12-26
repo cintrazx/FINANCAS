@@ -429,7 +429,7 @@ input:disabled{opacity:.6;}
   <div class="user-sub">Quem vai usar agora?</div>
   <div class="user-cards" id="user-cards"></div>
   <div class="user-links" id="user-links"></div>
-  <div style="position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:var(--text3);">versão 2.2</div>
+  <div style="position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:var(--text3);">versão 2.4</div>
 </div>
 
 <!-- TELA DE ONBOARDING (nova usuária) -->
@@ -519,6 +519,27 @@ input:disabled{opacity:.6;}
     <div id="ext-total" class="hint-box" style="margin-top:12px;"></div>
     <button class="btn btn-accent" id="ext-ok" onclick="confirmarExtrato()">Importar</button>
     <button class="btn btn-outline" style="margin-top:8px;" onclick="fecharExtrato()">Cancelar</button>
+  </div>
+</div>
+
+<!-- MODAL: CLASSIFICAR / EDITAR LANÇAMENTO -->
+<div class="modal-overlay hidden" id="modal-classificar" data-fixo="1">
+  <div class="modal" style="position:relative;">
+    <button class="icon-btn modal-close" onclick="fecharClassificar()" aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg></button>
+    <div id="cls-corpo"></div>
+  </div>
+</div>
+
+<!-- MODAL: SALDO DA CONTA -->
+<div class="modal-overlay hidden" id="modal-saldo">
+  <div class="modal" style="position:relative;">
+    <div class="modal-title">Quanto você tem na conta?</div>
+    <div class="modal-sub">Digite o valor que aparece agora no app do banco. A partir daí, o app soma as entradas e desconta os gastos que você lançar.</div>
+    <div class="form-group"><label for="saldo-valor">Saldo de hoje (R$)</label><input type="number" id="saldo-valor" placeholder="0,00" step="0.01" inputmode="decimal"/></div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn btn-outline" style="flex:1" onclick="fecharModal('modal-saldo')">Cancelar</button>
+      <button class="btn btn-accent" style="flex:1" onclick="salvarSaldoManual()">Salvar</button>
+    </div>
   </div>
 </div>
 
@@ -672,6 +693,7 @@ input:disabled{opacity:.6;}
 
     <!-- ABA 1: LANÇAR -->
     <div class="section active" id="sec-lancar">
+      <div id="saldo-l"></div>
       <div class="type-toggle">
         <button class="type-btn active-gasto" id="tbtn-gasto" onclick="setTipo('gasto')">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 19V5M5 12l7-7 7 7"/></svg> Gasto
@@ -740,6 +762,7 @@ input:disabled{opacity:.6;}
         <button class="btn btn-red" id="btn-lancar" onclick="lancar()">Registrar gasto</button>
       </div>
       <button class="btn btn-outline" style="margin-bottom:12px;" onclick="document.getElementById('inp-extrato').click()">🏦 Importar extrato do Mercado Pago</button>
+      <div id="cls-aviso-l"></div>
       <div id="resumo-hoje"></div>
     </div>
 
@@ -750,6 +773,7 @@ input:disabled{opacity:.6;}
         <select id="sel-mes-hist" onchange="renderHistorico()"></select>
       </div>
       <input type="search" id="hist-busca" class="hist-busca" placeholder="🔍 Buscar por descrição ou categoria" oninput="renderHistorico()" autocomplete="off"/>
+      <div id="cls-aviso-h"></div>
       <div class="card" id="hist-card"></div>
     </div>
 
@@ -759,6 +783,7 @@ input:disabled{opacity:.6;}
         <label style="white-space:nowrap;text-transform:uppercase;font-size:11px;letter-spacing:.05em;color:var(--text3);margin:0;">Mês:</label>
         <select id="sel-mes-analise" onchange="renderAnalise()"></select>
       </div>
+      <div id="saldo-a"></div>
       <div id="analise-content" class="analise-grid"></div>
     </div>
 
@@ -979,7 +1004,7 @@ input:disabled{opacity:.6;}
         </div>
       </div>
       <div style="text-align:center;padding:16px 0;font-size:11px;color:var(--text3);">
-        Minhas Finanças v2.2 · Dados salvos localmente no aparelho
+        Minhas Finanças v2.4 · Dados salvos localmente no aparelho
       </div>
     </div>
 
@@ -1334,6 +1359,8 @@ function extData(s){
   let m=s.match(/^(\d{4})-(\d{2})-(\d{2})/);if(m)return`${m[3]}/${m[2]}/${m[1]}`;
   m=s.match(/^(\d{1,2})[-\/.](\d{1,2})[-\/.](\d{4})/);return m?`${pad(m[1])}/${pad(m[2])}/${m[3]}`:null;
 }
+function extHora(s){const m=String(s||'').match(/[T ](\d{2}:\d{2})/);return m&&m[1]!=='00:00'?m[1]:null;}
+function extChave(tipoM,desc){return tipoM[0]+'|'+normTxt(desc).replace(/\d+/g,'').replace(/\s+/g,' ').trim();}
 function extLinhas(txt){
   const topo=txt.split(/\r?\n/).slice(0,15).join('\n');
   const n=c=>topo.split(c).length;
@@ -1358,6 +1385,7 @@ function extInterpretar(txt){
     data:['release date','data','data de liberacao','data da transacao'],
     desc:['transaction type','descricao','tipo de transacao','tipo de operacao'],
     ref:['reference id','id da operacao','id de referencia','id da transacao'],
+    saldo:['partial balance','saldo parcial','saldo'],
     valor:['transaction net amount','valor','valor liquido da transacao','valor liquido']};
   let h=-1,col=null;
   for(let i=0;i<L.length&&h<0;i++){
@@ -1366,25 +1394,32 @@ function extInterpretar(txt){
     if(c.data>=0&&c.desc>=0&&c.valor>=0){h=i;col=c;}
   }
   if(h<0)throw new Error('não reconheci as colunas');
-  const movs=[],vistos={};let invalidas=0,soma=0;
+  const movs=[],vistos={},linhas=[];let invalidas=0,soma=0;
   L.slice(h+1).forEach(r=>{
     if(!r.some(x=>x.trim()))return;
     const data=extData(r[col.data]),v=extNumero(r[col.valor]);
     if(!data||isNaN(v)){invalidas++;return;}
+    linhas.push({data,s:col.saldo>=0?extNumero(r[col.saldo]):NaN});
     soma+=v;if(!v)return;
     const desc=(r[col.desc]||'').trim().replace(/\s+/g,' ')||'Sem descrição';
     const ref=col.ref>=0?(r[col.ref]||'').trim():'';
     // identidade do movimento; o contador separa linhas idênticas dentro do mesmo arquivo
     const base=['mp',ref||normTxt(desc),data,v.toFixed(2)].join('|');
     vistos[base]=(vistos[base]||0)+1;
-    movs.push({impId:base+(vistos[base]>1?'|'+vistos[base]:''),data,desc,v});
+    movs.push({impId:base+(vistos[base]>1?'|'+vistos[base]:''),data,desc,v,hora:extHora(r[col.data])});
   });
-  let confere=null;
+  let confere=null,final=NaN;
   for(let i=0;i<h;i++){
     const ks=L[i].map(chave),a=ks.findIndex(x=>['initial balance','saldo inicial'].includes(x)),b=ks.findIndex(x=>['final balance','saldo final'].includes(x));
-    if(a>=0&&b>=0&&L[i+1]){const si=extNumero(L[i+1][a]),sf=extNumero(L[i+1][b]);if(!isNaN(si)&&!isNaN(sf))confere=Math.abs(si+soma-sf)<0.02;}
+    if(a>=0&&b>=0&&L[i+1]){const si=extNumero(L[i+1][a]),sf=extNumero(L[i+1][b]);if(!isNaN(sf))final=sf;if(!isNaN(si)&&!isNaN(sf))confere=Math.abs(si+soma-sf)<0.02;}
   }
-  return{movs,invalidas,confere};
+  // última linha no tempo: o arquivo pode vir em ordem crescente ou decrescente
+  let saldo=null;
+  if(linhas.length){
+    const a=linhas[0],z=linhas[linhas.length-1],u=strToDate(a.data)>strToDate(z.data)?a:z,v=isNaN(final)?u.s:final;
+    if(!isNaN(v))saldo={valor:v,data:u.data};
+  }
+  return{movs,invalidas,confere,saldo};
 }
 function extInterno(d){return /dinheiro (reservado|retirado|guardado)|reserva por|cofrinho|dinheiro (separado|resgatado)/.test(normTxt(d));}
 function extSugerir(tipoM,desc,k){
@@ -1426,17 +1461,21 @@ function prepararExtrato(lidos,erros){
     let manual=false;if(manuais[k]>0&&!extInterno(m.desc)){manuais[k]--;manual=true;}
     movs.push({...m,tipo:tipoM,valor,manual});
   }));
-  if(!movs.length){alert(repetidos?`Os ${repetidos} movimentos desse extrato já estão no app.`:'Esse extrato não tem movimentos.');return;}
+  const saldo=saldoDoExtrato(lidos);
+  if(!movs.length){
+    if(saldo){aplicarSaldoExtrato(saldo);save();renderSaldoConta();}
+    alert((repetidos?`Os ${repetidos} movimentos desse extrato já estão no app.`:'Esse extrato não tem movimentos.')+(saldo?`\n\nSaldo da conta atualizado: ${fmt(saldo.valor)} em ${saldo.data}.`:''));return;
+  }
   const g={};
   movs.forEach(m=>{
-    const k=m.tipo[0]+'|'+normTxt(m.desc).replace(/\d+/g,'').replace(/\s+/g,' ').trim();
+    const k=extChave(m.tipo,m.desc);
     (g[k]=g[k]||{k,tipo:m.tipo,desc:m.desc,movs:[]}).movs.push(m);
   });
   const grupos=Object.values(g);
   grupos.forEach(x=>{x.tot=x.movs.reduce((s,m)=>s+m.valor,0);x.cat=extSugerir(x.tipo,x.desc,x.k);});
   const ord=x=>x.cat===EXT_REVISAR?0:x.cat===EXT_IGNORAR?2:1;
   grupos.sort((a,b)=>ord(a)-ord(b)||b.tot-a.tot);
-  extImp={lidos,erros,movs,grupos,repetidos,pularManuais:true};
+  extImp={lidos,erros,movs,grupos,repetidos,saldo,pularManuais:true};
   renderExtrato();abrirModal('modal-extrato');
 }
 function fecharExtrato(){extImp=null;fecharModal('modal-extrato');}
@@ -1444,16 +1483,18 @@ function extOpcoes(g){
   const cats=[...(g.tipo==='gasto'?getCatsGasto():getCatsEntrada())];
   [g.cat,EXT_REVISAR].forEach(c=>{if(c!==EXT_IGNORAR&&!cats.includes(c))cats.push(c);});
   extImp.grupos.forEach(x=>{if(x.tipo===g.tipo&&x.cat!==EXT_IGNORAR&&!cats.includes(x.cat))cats.push(x.cat);});
-  return cats.map(c=>`<option value="${esc(c)}"${c===g.cat?' selected':''}>${esc(c)}</option>`).join('')+
+  return cats.map(c=>`<option value="${esc(c)}"${c===g.cat?' selected':''}>${c===EXT_REVISAR?'Perguntar um por um':esc(c)}</option>`).join('')+
     `<option value="${EXT_NOVA}">+ Nova categoria...</option><option value="${EXT_IGNORAR}"${g.cat===EXT_IGNORAR?' selected':''}>Não importar</option>`;
 }
 function renderExtrato(){
   const e=extImp,ds=e.movs.map(m=>strToDate(m.data)).sort((a,b)=>a-b),f=d=>d.toLocaleDateString('pt-BR');
-  document.getElementById('ext-sub').innerHTML=`${e.movs.length} movimento${e.movs.length===1?'':'s'} novo${e.movs.length===1?'':'s'}, de ${f(ds[0])} a ${f(ds[ds.length-1])}. Escolha a categoria de cada grupo; o app lembra nas próximas vezes.`;
+  document.getElementById('ext-sub').innerHTML=`${e.movs.length} movimento${e.movs.length===1?'':'s'} novo${e.movs.length===1?'':'s'}, de ${f(ds[0])} a ${f(ds[ds.length-1])}. Confira a categoria de cada grupo. O que ficar em "Perguntar um por um" o app pergunta depois de importar.`;
   const av=[],ruins=e.lidos.filter(a=>a.confere===false),ok=e.lidos.filter(a=>a.confere===true),inv=e.lidos.reduce((s,a)=>s+a.invalidas,0);
   const caixa=(t,c)=>`<div class="hint-box" style="background:var(--${c}-bg);">${t}</div>`;
   if(ok.length)av.push(caixa(`✓ ${ok.length} arquivo${ok.length===1?'':'s'}: a soma bate com o saldo do extrato.`,'green'));
   if(ruins.length)av.push(caixa(`⚠️ A soma não bate com o saldo do extrato em: ${ruins.map(a=>esc(a.nome)).join(', ')}. Pode faltar algum movimento.`,'red'));
+  if(e.saldo)av.push(caixa(`Saldo na conta em ${e.saldo.data}: <strong>${fmt(e.saldo.valor)}</strong>. Vai aparecer em "Disponível para gastar".`,'accent'));
+  else if(!e.lidos.some(a=>a.saldo)&&!prefs.saldoConta)av.push(caixa('Esse extrato não traz o saldo da conta. Você pode informar na aba Lançar.','amber'));
   if(inv)av.push(caixa(`⚠️ ${inv} linha${inv===1?' não foi lida':'s não foram lidas'}.`,'amber'));
   if(e.erros.length)av.push(caixa(`⚠️ Arquivo não reconhecido: ${e.erros.map(esc).join(', ')}. Use o formato CSV.`,'red'));
   if(e.repetidos)av.push(caixa(`${e.repetidos} movimento${e.repetidos===1?'':'s'} já importado${e.repetidos===1?'':'s'} antes: não vai repetir.`,'accent'));
@@ -1461,7 +1502,7 @@ function renderExtrato(){
   if(nm)av.push(`<label class="dif-toggle"><input type="checkbox" id="ext-manuais" ${e.pularManuais?'checked':''} onchange="extImp.pularManuais=this.checked;totalExtrato()"/><div class="dif-toggle-switch"></div><span class="dif-toggle-label">Pular ${nm} que parece${nm===1?'':'m'} já lançado${nm===1?'':'s'} à mão (mesma data e valor)</span></label>`);
   document.getElementById('ext-avisos').innerHTML=av.join('');
   document.getElementById('ext-grupos').innerHTML=e.grupos.map((g,i)=>{
-    const nota=extInterno(g.desc)?'Dinheiro que só mudou de lugar: não é gasto nem renda':/cartao de credito|fatura/.test(normTxt(g.desc))&&g.tipo==='gasto'?'Se você lançar as compras do cartão uma a uma, não importe a fatura: contaria duas vezes':'';
+    const nota=extInterno(g.desc)?'Dinheiro que só mudou de lugar: não é gasto nem renda':/cartao de credito|fatura/.test(normTxt(g.desc))&&g.tipo==='gasto'?'Depois de importar, dá para dividir essa fatura nas compras que você fez':'';
     return`<div style="padding:10px 0;border-bottom:1px solid var(--border);">
       <div style="display:flex;justify-content:space-between;gap:10px;"><div style="min-width:0;"><div class="item-name" style="overflow-wrap:anywhere;">${esc(g.desc)}</div><div class="item-sub">${g.movs.length===1?g.movs[0].data:g.movs.length+' movimentos'}</div></div>
       <span class="${g.tipo==='gasto'?'val-red':'val-green'}" style="flex-shrink:0;">${g.tipo==='gasto'?'-':'+'}${fmt(g.tot)}</span></div>
@@ -1497,13 +1538,186 @@ function confirmarExtrato(){
     if(g.cat===EXT_REVISAR)delete prefs.regrasExtrato[g.k];else prefs.regrasExtrato[g.k]=g.cat;
     if(g.cat!==EXT_IGNORAR){const l=listaCats(g.tipo);if(!l.includes(g.cat))l.push(g.cat);}
   });
+  aplicarSaldoExtrato(extImp.saldo);
   const id0=Date.now()*1000;
-  s.forEach(({m,cat},i)=>dados.push({id:id0+i,tipo:m.tipo,valor:m.valor,desc:m.desc,cat,data:m.data,dataPgto:null,cluster:null,pago:true,impId:m.impId}));
+  s.forEach(({m,cat},i)=>dados.push({id:id0+i,tipo:m.tipo,valor:m.valor,desc:m.desc,cat,data:m.data,dataPgto:null,cluster:null,pago:true,impId:m.impId,...(m.hora?{hora:m.hora}:{})}));
   persistirUsuario();refreshCatSelects();save();
   fecharExtrato();populateMes();renderResumoDia();
   switchTab('historico');
   toast(`✓ ${s.length} lançamentos importados`);
+  abrirClassificar();
 }
+
+// ===== CLASSIFICAR LANÇAMENTOS (um por um) =====
+let cls=null; // {fila,i,fim,cat,obs,todos,partes}
+function ehFatura(x){return x.tipo==='gasto'&&/cartao de credito|fatura/.test(normTxt(x.desc+' '+x.cat));}
+function precisaClassificar(x){return x.cat===EXT_REVISAR||(!!x.impId&&!x.visto&&ehFatura(x));}
+function filaClassificar(){return dados.filter(precisaClassificar).sort((a,b)=>strToDate(b.data)-strToDate(a.data)||b.valor-a.valor);}
+function renderAvisoCls(){
+  const n=filaClassificar().length;
+  const h=n?`<div class="card" style="border-color:var(--amber);display:flex;align-items:center;justify-content:space-between;gap:10px;">
+    <div><div class="item-name">${n} lançamento${n===1?'':'s'} para classificar</div><div class="item-sub">Diga o que foi cada um</div></div>
+    <button class="btn btn-accent btn-sm" style="flex-shrink:0;" onclick="abrirClassificar()">Classificar</button></div>`:'';
+  ['cls-aviso-l','cls-aviso-h'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML=h;});
+}
+function abrirClassificar(){
+  const f=filaClassificar();if(!f.length)return;
+  cls={fila:f.map(x=>x.id),i:0,varios:true};carregarCls();abrirModal('modal-classificar');
+}
+function editarLancamento(id){cls={fila:[id],i:0,varios:false};carregarCls();abrirModal('modal-classificar');}
+function fecharClassificar(){cls=null;fecharModal('modal-classificar');}
+function itemCls(){return cls&&dados.find(x=>x.id===cls.fila[cls.i]);}
+function carregarCls(){
+  // pula os que já foram resolvidos junto com outro
+  while(cls.i<cls.fila.length&&(!itemCls()||(cls.varios&&!precisaClassificar(itemCls()))))cls.i++;
+  const x=itemCls();
+  if(!x){const v=cls.varios;fecharClassificar();if(v){const n=filaClassificar().length;toast(n?`${n} ${n===1?'ficou':'ficaram'} para depois`:'✓ Tudo classificado!');}return;}
+  Object.assign(cls,{cat:x.cat===EXT_REVISAR?null:x.cat,obs:x.obs||'',todos:false,partes:null});
+  renderCls();
+}
+function iguaisCls(x){const k=extChave(x.tipo,x.desc);return dados.filter(y=>y.id!==x.id&&y.cat===EXT_REVISAR&&extChave(y.tipo,y.desc)===k);}
+function catsCls(x){const l=(x.tipo==='gasto'?getCatsGasto():getCatsEntrada()).filter(c=>c!==EXT_REVISAR);[cls.cat,...(cls.partes||[]).map(p=>p.cat)].forEach(c=>{if(c&&!l.includes(c))l.push(c);});return l;}
+function renderCls(){
+  const x=itemCls();if(!x)return;
+  const fat=ehFatura(x),g=x.tipo==='gasto',ig=cls.varios&&!fat?iguaisCls(x):[],cats=catsCls(x);
+  const dia=strToDate(x.data).toLocaleDateString('pt-BR',{weekday:'long'});
+  const podeDividir=g&&!idsLancVinculados().has(x.id);
+  document.getElementById('cls-corpo').innerHTML=`
+    <div class="item-sub" style="padding-right:36px;">${cls.varios?`${cls.i+1} de ${cls.fila.length}`:'Editar lançamento'}</div>
+    <div style="font-family:var(--mono);font-size:28px;font-weight:600;margin:10px 0 4px;" class="${g?'neg':'pos'}">${g?'-':'+'}${fmt(x.valor)}</div>
+    <div style="font-size:15px;font-weight:600;overflow-wrap:anywhere;">${esc(x.desc||x.cat)}</div>
+    <div class="item-sub" style="margin-bottom:16px;">${dia}, ${x.data}${x.hora?' às '+esc(x.hora):''}</div>
+    ${fat&&!cls.partes?`<div class="hint-box">💳 O banco só mostra o total da fatura. Você pode dividir nas compras que fez ou deixar como um valor só.</div>`:''}
+    ${cls.partes?partesHtml(x,cats):''}
+    <div class="card-title" style="margin-bottom:8px;">${cls.partes?'O que sobrar fica em':g?'Qual categoria é esse gasto?':'De onde veio esse dinheiro?'}</div>
+    <div class="cat-chips">${cats.map(c=>`<button type="button" class="cat-chip${c===cls.cat?' selected':''}" style="font-family:var(--font);" aria-pressed="${c===cls.cat}" data-c="${esc(c)}" onclick="clsCat(this.dataset.c)">${esc(c)}</button>`).join('')}
+      <button type="button" class="cat-chip" style="font-family:var(--font);border-style:dashed;" onclick="clsNovaCat()">+ Nova</button></div>
+    <div class="form-group"><label for="cls-obs">OBS (opcional)</label><input type="text" id="cls-obs" maxlength="120" placeholder="Ex: presente da minha mãe" value="${esc(cls.obs)}" oninput="cls.obs=this.value"/></div>
+    ${ig.length&&!cls.partes?`<label class="dif-toggle"><input type="checkbox" ${cls.todos?'checked':''} onchange="cls.todos=this.checked"/><div class="dif-toggle-switch"></div><span class="dif-toggle-label">Usar a mesma categoria em mais ${ig.length} igua${ig.length===1?'l':'is'} (${fmt(ig.reduce((s,y)=>s+y.valor,0))})</span></label>`:''}
+    <button class="btn btn-accent" onclick="salvarCls()">${cls.varios?'Salvar e ir para o próximo':'Salvar'}</button>
+    ${podeDividir&&!cls.partes?`<button class="btn btn-outline" style="margin-top:8px;" onclick="clsDividir()">${fat?'Dividir a fatura em compras':'Dividir em mais de um gasto'}</button>`:''}
+    ${cls.partes?`<button class="btn btn-outline" style="margin-top:8px;" onclick="cls.partes=null;renderCls()">Cancelar divisão</button>`:''}
+    ${cls.varios?`<div style="text-align:center;margin-top:8px;"><button class="link-btn" onclick="cls.i++;carregarCls()">Não lembro, deixar para depois</button></div>`:''}`;
+  if(cls.partes)totalPartes();
+}
+function partesHtml(x,cats){
+  return`<div class="card-title" style="margin-bottom:8px;">Compras</div>
+    ${cls.partes.map((p,i)=>`<div style="background:var(--surface2);border-radius:var(--radius-sm);padding:10px;margin-bottom:8px;">
+      <div style="display:flex;gap:8px;margin-bottom:8px;">
+        <input type="text" aria-label="O que foi" placeholder="O que foi" maxlength="60" value="${esc(p.desc)}" oninput="cls.partes[${i}].desc=this.value" style="flex:1;min-width:0;font-size:14px;background:var(--surface);"/>
+        <input type="number" aria-label="Valor" placeholder="0,00" min="0" step="0.01" inputmode="decimal" value="${esc(p.valor)}" oninput="cls.partes[${i}].valor=this.value;totalPartes()" style="width:105px;flex-shrink:0;font-size:15px;padding:10px;background:var(--surface);"/>
+      </div>
+      <div style="display:flex;gap:8px;"><select aria-label="Categoria" onchange="cls.partes[${i}].cat=this.value" style="flex:1;min-width:0;font-size:13px;padding:8px 10px;background:var(--surface);"><option value="">Escolha a categoria</option>${cats.map(c=>`<option value="${esc(c)}"${c===p.cat?' selected':''}>${esc(c)}</option>`).join('')}</select>
+      <button class="del-btn" aria-label="Remover compra" onclick="cls.partes.splice(${i},1);renderCls()">✕</button></div>
+    </div>`).join('')}
+    <button class="btn btn-outline btn-sm" onclick="clsMaisParte()">+ Outra compra</button>
+    <div class="hint-box" id="cls-resto" style="margin-top:10px;"></div>`;
+}
+function novaParte(){return{desc:'',valor:'',cat:''};}
+function clsDividir(){cls.partes=[novaParte()];renderCls();}
+function clsMaisParte(){cls.partes.push(novaParte());renderCls();const l=document.querySelectorAll('#cls-corpo input[aria-label="O que foi"]');l[l.length-1]?.focus();}
+function cents(v){return Math.round((parseFloat(v)||0)*100);}
+function restoPartes(){return cents(itemCls().valor)-cls.partes.reduce((s,p)=>s+cents(p.valor),0);}
+function totalPartes(){
+  const r=restoPartes(),e=document.getElementById('cls-resto');if(!e)return;
+  e.innerHTML=r<0?`<span class="neg">Passou ${fmt(-r/100)} do total</span>`:r?`Falta detalhar <strong>${fmt(r/100)}</strong>. Se não lembrar, pode salvar assim.`:'<span class="pos">✓ Fechou certinho com o total</span>';
+}
+function clsCat(c){cls.cat=c;const y=clsScroll();renderCls();clsScroll(y);}
+function clsScroll(y){const m=document.querySelector('#modal-classificar .modal');if(y!==undefined)m.scrollTop=y;return m.scrollTop;}
+function clsNovaCat(){
+  const v=(prompt('Nome da nova categoria:')||'').trim().replace(/\s+/g,' ').slice(0,30);if(!v)return;
+  const l=listaCats(itemCls().tipo);let c=l.find(z=>normTxt(z)===normTxt(v));
+  if(!c){c=v;l.push(c);persistirUsuario();refreshCatSelects();save();}
+  clsCat(c);
+}
+function salvarCls(){
+  const x=itemCls();if(!x){fecharClassificar();return;}
+  const obs=cls.obs.trim();
+  if(cls.partes){
+    const ps=cls.partes.filter(p=>p.desc.trim()||cents(p.valor)||p.cat),r=restoPartes();
+    if(!ps.length){toast('⚠ Adicione ao menos uma compra');return;}
+    if(ps.some(p=>cents(p.valor)<=0)){toast('⚠ Informe o valor de cada compra');return;}
+    if(ps.some(p=>!p.cat)){toast('⚠ Escolha a categoria de cada compra');return;}
+    if(r<0){toast('⚠ As compras passam do total');return;}
+    if(r>0&&!cls.cat){toast('⚠ Escolha onde fica o que sobrou');return;}
+    const orig=x.desc||x.cat,id0=Date.now()*1000,raiz=x.impId;
+    const novos=ps.map(p=>({valor:cents(p.valor)/100,desc:p.desc.trim()||p.cat,cat:p.cat,origem:orig,visto:true}));
+    // o lançamento original continua existindo (guarda a identidade do extrato): fica com a sobra ou vira a 1ª compra
+    if(r>0)Object.assign(x,{valor:r/100,cat:cls.cat,visto:true});else Object.assign(x,novos.shift());
+    if(obs)x.obs=obs;else delete x.obs;
+    novos.forEach((n,i)=>{
+      const o={...x,...n,id:id0+i};delete o.obs;
+      if(raiz)o.impId=raiz+'|div'+(id0+i);else delete o.impId;
+      dados.push(o);
+    });
+  }else{
+    if(!cls.cat){toast('⚠ Escolha uma categoria');return;}
+    if(cls.todos){
+      iguaisCls(x).forEach(y=>{y.cat=cls.cat;y.visto=true;});
+      if(!prefs.regrasExtrato)prefs.regrasExtrato={};
+      prefs.regrasExtrato[extChave(x.tipo,x.desc)]=cls.cat;
+    }
+    x.cat=cls.cat;x.visto=true;
+    if(obs)x.obs=obs;else delete x.obs;
+  }
+  save();renderResumoDia();rerenderAbaAtual();
+  if(cls.varios){cls.i++;carregarCls();clsScrollTopo();}else{fecharClassificar();toast('✓ Salvo');}
+}
+function clsScrollTopo(){document.querySelector('#modal-classificar .modal').scrollTop=0;}
+
+// ===== SALDO DA CONTA / DISPONÍVEL PARA GASTAR =====
+// prefs.saldoConta = {valor,data,fonte:'extrato'|'manual',ts}: ponto de partida; o resto vem dos lançamentos posteriores
+function criadoEm(x){return x.id>1e14?x.id/1000:x.id;}
+function calcSaldoConta(){
+  const b=prefs.saldoConta;if(!b)return null;
+  const hoje=strToDate(todayStr()),dB=strToDate(b.data),fimMes=new Date(hoje.getFullYear(),hoje.getMonth()+1,0);
+  let depois=0,aPagar=0;
+  dados.forEach(x=>{
+    const d=strToDate(x.dataPgto||x.data);
+    if(x.tipo==='gasto'&&x.pago===false){if(d<=fimMes)aPagar+=x.valor;return;}
+    if(d>hoje)return;
+    // no mesmo dia do saldo: só conta o que foi lançado à mão depois de informar o saldo
+    const conta=d>dB||(+d===+dB&&b.fonte==='manual'&&!x.impId&&criadoEm(x)>b.ts);
+    if(conta)depois+=x.tipo==='entrada'?x.valor:-x.valor;
+  });
+  const mk=curMes(),comp=getTotalFixosMes(mk)+getParcelasMes(mk).reduce((s,p)=>s+p.valorParcela,0);
+  const conta=b.valor+depois;
+  return{b,depois,aPagar,comp,conta,disp:conta-aPagar};
+}
+function renderSaldoConta(){
+  const s=calcSaldoConta();
+  const h=s?`<div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;">
+        <div style="min-width:0;"><div class="card-title" style="margin-bottom:4px;">Disponível para gastar</div>
+        <div style="font-family:var(--mono);font-size:26px;font-weight:600;" class="${s.disp>=0?'pos':'neg'}">${fmt(s.disp)}</div></div>
+        <button class="btn btn-outline btn-sm" style="flex-shrink:0;" onclick="abrirSaldoManual()">Corrigir</button>
+      </div>
+      <div class="item-sub" style="margin-top:6px;line-height:1.6;">${s.b.fonte==='extrato'?'Extrato':'Informado por você'} em ${s.b.data}: ${fmt(s.b.valor)}${Math.abs(s.depois)>=0.005?`<br>Lançamentos depois disso: ${s.depois>0?'+':''}${fmt(s.depois)}`:''}${s.aPagar?`<br>Contas a pagar até o fim do mês: ${fmt(-s.aPagar)}`:''}${s.comp?`<br>Fixos e parcelas do mês somam ${fmt(s.comp)} e não estão descontados aqui`:''}</div>
+    </div>`
+    :`<div class="card" style="display:flex;align-items:center;justify-content:space-between;gap:10px;">
+      <div><div class="item-name">Quanto você tem na conta?</div><div class="item-sub">Para ver o disponível para gastar</div></div>
+      <button class="btn btn-outline btn-sm" style="flex-shrink:0;" onclick="abrirSaldoManual()">Informar</button></div>`;
+  ['saldo-l','saldo-a'].forEach(id=>{const e=document.getElementById(id);if(e)e.innerHTML=h;});
+}
+function abrirSaldoManual(){
+  const s=calcSaldoConta();
+  document.getElementById('saldo-valor').value=s?s.conta.toFixed(2):'';
+  abrirModal('modal-saldo');
+}
+function salvarSaldoManual(){
+  const v=parseFloat(document.getElementById('saldo-valor').value);
+  if(isNaN(v)){toast('⚠ Informe o valor');return;}
+  prefs.saldoConta={valor:Math.round(v*100)/100,data:todayStr(),fonte:'manual',ts:Date.now()};
+  save();fecharModal('modal-saldo');renderSaldoConta();toast('✓ Saldo salvo');
+}
+// saldo mais recente entre os arquivos lidos; null se não houver ou se o app já tiver um mais novo
+function saldoDoExtrato(lidos){
+  const l=lidos.map(a=>a.saldo).filter(Boolean).sort((a,b)=>strToDate(b.data)-strToDate(a.data))[0],b=prefs.saldoConta;
+  if(!l)return null;
+  if(b){const d=strToDate(l.data)-strToDate(b.data);if(d<0||(d===0&&b.fonte==='manual'))return null;}
+  return l;
+}
+function aplicarSaldoExtrato(l){if(l)prefs.saldoConta={valor:l.valor,data:l.data,fonte:'extrato',ts:Date.now()};}
 
 function totalRegistros(o){return(o.dados||[]).length+(o.parcelas||[]).length+(o.fixos||[]).length+(o.investimentos||[]).length;}
 function abrirApagarTudo(){
@@ -1533,6 +1747,7 @@ async function apagarTudo(modo){
     document.getElementById('sync-indicator').style.display='none';
   }
   dados=[];parcelas=[];fixos=[];investimentos=[];
+  delete prefs.saldoConta;
   if(modo==='todos')syncApagadoEm=Date.now(); // marca a exclusão como intencional
   save();
   if(modo==='todos'){await syncPush();syncApagadoEm=null;}
@@ -1619,6 +1834,8 @@ function lancar(){
 function strToDate(s){const[d,m,a]=s.split('/');return new Date(a,m-1,d);}
 
 function renderResumoDia(){
+  renderSaldoConta();
+  renderAvisoCls();
   const hoje=todayStr();
   const itens=dados.filter(x=>x.data===hoje);
   const div=document.getElementById('resumo-hoje');
@@ -1641,7 +1858,7 @@ function marcarPago(id){
   const item=dados.find(x=>x.id===id);
   if(!item)return;
   item.pago=!item.pago;
-  save();
+  save();renderSaldoConta();
   renderHistorico();
   renderAnalise();
   toast(item.pago?'✓ Marcado como pago':'Desmarcado');
@@ -1649,9 +1866,10 @@ function marcarPago(id){
 
 function normTxt(t){return String(t||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();}
 function renderHistorico(){
+  renderAvisoCls();
   const mes=document.getElementById('sel-mes-hist').value;
   const q=normTxt(document.getElementById('hist-busca')?.value.trim());
-  const base=q?dados.filter(x=>normTxt(x.desc).includes(q)||normTxt(x.cat).includes(q)):dados.filter(x=>getMesEfetivo(x)===mes);
+  const base=q?dados.filter(x=>normTxt(x.desc).includes(q)||normTxt(x.obs).includes(q)||normTxt(x.cat).includes(q)):dados.filter(x=>getMesEfetivo(x)===mes);
   const itens=base.sort((a,b)=>strToDate(b.data)-strToDate(a.data));
   const card=document.getElementById('hist-card');
   if(!itens.length){card.innerHTML=`<div class="empty">${q?'Nada encontrado para essa busca.':'Nenhum lançamento neste mês.'}</div>`;return;}
@@ -1672,9 +1890,9 @@ function renderHistorico(){
     const statusBadge=x.tipo==='gasto'&&x.dataPgto?`<span class="badge ${isPago?'badge-green':'badge-amber'}">${isPago?'Pago':'A pagar'}</span>&nbsp;`:'';
     const clusterBadge=x.cluster&&x.cluster!==mesKey(x.data)?`<span class="badge badge-blue">📂 ${mesLabel(x.cluster)}</span>&nbsp;`:'';
     return`<div class="item-row ${!isPago&&x.tipo==='gasto'?'pagamento-pendente':''}">
-      <div style="flex:1;min-width:0;">
+      <div style="flex:1;min-width:0;cursor:pointer;" role="button" tabindex="0" title="Editar categoria e OBS" onclick="editarLancamento(${x.id})" onkeydown="if(event.key==='Enter')this.click()">
         <div class="item-name">${esc(x.desc||x.cat)}${vinc.has(x.id)?' <span title="Vinculado a um investimento">💰</span>':''}</div>
-        <div class="item-sub">${statusBadge}${clusterBadge}<span class="badge ${x.tipo==='gasto'?'badge-red':'badge-green'}">${x.cat}</span>&nbsp;&nbsp;${x.data}</div>
+        <div class="item-sub">${statusBadge}${clusterBadge}<span class="badge ${x.tipo==='gasto'?'badge-red':'badge-green'}">${esc(x.cat)}</span>&nbsp;&nbsp;${x.data}${x.hora?' '+esc(x.hora):''}</div>${x.origem?`<div class="item-sub">de: ${esc(x.origem)}</div>`:''}${x.obs?`<div class="item-sub" style="color:var(--text2);">📝 ${esc(x.obs)}</div>`:''}
       </div>
       <div style="display:flex;align-items:center;gap:4px;">
         <span class="${x.tipo==='gasto'?'val-red':'val-green'}">${x.tipo==='gasto'?'-':'+'}${fmt(x.valor)}</span>
@@ -1757,6 +1975,7 @@ function linhaCategoria(t,cat,val,pctBar,cor,mes,totalTipo,extra){
 }
 
 function renderAnalise(){
+  renderSaldoConta();
   const mes=document.getElementById('sel-mes-analise').value;
   const itens=dados.filter(x=>getMesEfetivo(x)===mes);
   const gastosQueContam=dados.filter(x=>
