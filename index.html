@@ -429,7 +429,7 @@ input:disabled{opacity:.6;}
   <div class="user-sub">Quem vai usar agora?</div>
   <div class="user-cards" id="user-cards"></div>
   <div class="user-links" id="user-links"></div>
-  <div style="position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:var(--text3);">versão 3.1</div>
+  <div style="position:absolute;bottom:calc(14px + env(safe-area-inset-bottom));left:0;right:0;text-align:center;font-size:11px;color:var(--text3);">versão 3.2</div>
 </div>
 
 <!-- TELA DE ONBOARDING (nova usuária) -->
@@ -929,7 +929,7 @@ input:disabled{opacity:.6;}
         <div class="settings-row">
           <div style="padding-right:10px;">
             <div class="settings-label">Importar extrato ou fatura</div>
-            <div class="settings-sub">Extrato do Mercado Pago (PDF ou CSV) e fatura do Nubank, do PicPay ou do Itaú (PDF). Pode escolher vários de uma vez; o que já foi importado não repete.</div>
+            <div class="settings-sub">Extrato do Mercado Pago (PDF ou CSV) e fatura do Nubank, do PicPay, do Itaú ou do Carrefour (PDF). Pode escolher vários de uma vez; o que já foi importado não repete.</div>
           </div>
           <input type="file" id="inp-extrato" accept=".pdf,.csv,application/pdf,text/csv" multiple style="display:none" onchange="lerExtratos(event)"/>
           <button class="btn btn-accent btn-sm" onclick="document.getElementById('inp-extrato').click()">Importar</button>
@@ -1015,7 +1015,7 @@ input:disabled{opacity:.6;}
         </div>
       </div>
       <div style="text-align:center;padding:16px 0;font-size:11px;color:var(--text3);">
-        Minhas Finanças v3.1 · Dados salvos localmente no aparelho
+        Minhas Finanças v3.2 · Dados salvos localmente no aparelho
       </div>
     </div>
 
@@ -1345,10 +1345,10 @@ const EXT_IGNORAR='__ignorar__',EXT_NOVA='__nova__',EXT_REVISAR='A classificar';
 const EXT_REGRAS_G=[
   [/cartao de credito|fatura/,['Cartão de crédito','Cartão']],
   [/ifood|keeta|cantina|arcos dourados|cacau ?show|restaurante|lanch|pizz|esfiha|churros|paes (e|especiais)|burger|hamburg|padaria|acai|mc ?donald|sorvet|cafeteria/,['Restaurante','Comida','Alimentação']],
-  [/supermerc|mercearia|hortifrut|atacad|\bassai\b|carrefour|acougue/,['Mercado','Supermercado','Comida','Alimentação']],
+  [/supermerc|mercadinho|quitanda|mercearia|hortifrut|atacad|\bassai\b|carrefour(?!com)|acougue/,['Mercado','Supermercado','Comida','Alimentação']],
   [/\buber\b|top sp|emv (cmt|metr)|autopass|sptrans|99 ?(app|pop|tecnologia)|\bmetro\b|onibus|bilhete unico|estacionamento|pedagio/,['Transporte']],
   [/\bposto\b|combustiv|gasolina|shell|ipiranga/,['Gasolina','Carro','Transporte']],
-  [/farmacia|drogaria|droga ?raia|drogasil|clinica|laboratorio/,['Farmácia','Saúde']],
+  [/farma|drogaria|droga ?raia|drogasil|clinica|laboratorio/,['Farmácia','Saúde']],
   [/netflix|spotify|disney|prime video|youtube|\bhbo\b|icloud|google ?\*? ?one|apple\.com|globo ?p|amazon ad free|openai|assinatura/,['Assinaturas','Streaming','Lazer']],
   [/steam|playstation|\bpsn\b|xbox|nintendo|riot games|garena|roblox|epic games/,['Jogos','Lazer']],
   [/cinema|ingresso/,['Lazer']],
@@ -1545,15 +1545,15 @@ async function extTextoArquivo(buf){
   return t.includes('\ufffd')?new TextDecoder('windows-1252').decode(buf):t;
 }
 
-// ===== LER FATURA DE CARTÃO (Nubank, PicPay e Itaú) =====
+// ===== LER FATURA DE CARTÃO (Nubank, PicPay, Itaú e Carrefour) =====
 const MES_ABREV=['JAN','FEV','MAR','ABR','MAI','JUN','JUL','AGO','SET','OUT','NOV','DEZ'];
-const NOME_BANCO={nubank:'Nubank',picpay:'PicPay',itau:'Itaú'};
+const NOME_BANCO={nubank:'Nubank',picpay:'PicPay',itau:'Itaú',carrefour:'Carrefour'};
 function bancoDaFatura(pags){
   const t=normTxt(pags.flat().map(i=>i.t).join(' '));
   // o extrato da conta pode citar esses bancos num Pix, então ele vem primeiro
   if(/saldo inicial/.test(t)&&/id da operacao/.test(t))return null;
   if(!/fatura/.test(t))return null;
-  return /nu pagamentos/.test(t)?'nubank':/picpay bank|picpay mastercard|picpay card/.test(t)?'picpay':/itau/.test(t.replace(/\s/g,''))&&/total desta fatura/.test(t)?'itau':null;
+  return /nu pagamentos/.test(t)?'nubank':/picpay bank|picpay mastercard|picpay card/.test(t)?'picpay':/itau/.test(t.replace(/\s/g,''))&&/total desta fatura/.test(t)?'itau':/cartao (carrefour|atacadao)/.test(t)&&/total da fatura atual/.test(t)?'carrefour':null;
 }
 // textos na mesma altura viram uma linha, de cima para baixo
 function linhasPdf(its){
@@ -1603,6 +1603,33 @@ function lerItau(pags){
   const p1=pags[0]||[],t=p1.find(i=>/^titular$/i.test(i.t));
   const titular=t?juntarTxt(p1.filter(i=>Math.abs(i.y-t.y)<1.6&&i.x>t.x2&&i.x<t.x2+150).sort((a,b)=>a.x-b.x)):'';
   return{itens,pagos,titular};
+}
+// Carrefour/Atacadão: data, nome e valor na mesma altura; crédito vem com o sinal no fim ("5,25-")
+function lerCarrefour(pags){
+  const itens=[];let pagos=0;
+  const din=/^[-−]?\s*(R\$\s*)?\d[\d.]*,\d{2}\s*[-−]?$/;
+  pags.forEach(p=>{
+    const lin=[];
+    [...p].sort((a,b)=>b.y-a.y).forEach(i=>{const l=lin[lin.length-1];if(l&&Math.abs(l.y-i.y)<1.6)l.a.push(i);else lin.push({y:i.y,a:[i]});});
+    lin.forEach(l=>{
+      let d=null,nome=[];
+      l.a.sort((a,b)=>a.x-b.x).forEach(i=>{
+        const m=i.t.match(/^(\d{2})\/(\d{2})$/);
+        if(m&&+m[2]>=1&&+m[2]<=12){d=m;nome=[];return;}
+        if(!d)return;
+        if(!din.test(i.t)){nome.push(i);return;}
+        const v=extNumero(i.t.replace(/[-−]/g,''))*(/[-−]/.test(i.t)?-1:1);let desc=juntarTxt(nome),parc=null;
+        const dia=d[1],mes=+d[2];d=null;if(!desc)return;
+        if(v<0&&/^pagamento/i.test(desc)){pagos+=v;return;}
+        const pc=desc.match(/\s*-\s*(\d{1,2})\/(\d{1,2})$/);
+        if(pc){desc=desc.slice(0,pc.index);if(v>0&&+pc[2]>1&&+pc[1]>0&&+pc[1]<=+pc[2])parc={n:+pc[1],m:+pc[2]};} // "1/1" é compra à vista
+        desc=desc.replace(/:\s*[a-zç]{3}\/\d{2}$/i,'').replace(/,[^,]*$/,'').trim(); // tira o mês do seguro e a cidade
+        itens.push({dia,mes,desc:desc||'Sem descrição',v,parc,dica:/^ATC \d/i.test(desc)||(/^CRF \d/i.test(desc)&&!parc)?'supermercado':''});
+      });
+    });
+  });
+  const t=pags.flat().map(i=>i.t.match(/^TITULAR:\s*(.+)$/i)).find(Boolean);
+  return{itens,pagos,titular:t?t[1].trim():''};
 }
 // ramo que a fatura do Itaú informa, usado só quando o nome não diz a categoria
 const EXT_RAMOS=[[/^supermercado/,['Mercado','Supermercado','Comida','Alimentação']],[/^(restaurante|alimentacao)/,['Restaurante','Comida','Alimentação']],[/^(saude|health)/,['Saúde','Farmácia']],
@@ -1665,17 +1692,17 @@ function jaLancadosHtml(e){
 
 function faturaParaMovs(pags,banco){
   const corrido=pags.map(p=>linhasPdf(p).map(l=>l.join(' ')).join('\n')).join('\n');
-  const nu=banco==='nubank',ita=banco==='itau',din=s=>extNumero(String(s).replace(/−/g,'-'));
+  const nu=banco==='nubank',ita=banco==='itau',car=banco==='carrefour',din=s=>extNumero(String(s).replace(/−/g,'-'));
   const eDin=nu?/^[-−]?\s*R\$\s*[-−]?\s*\d[\d.]*,\d{2}$/:/^[-−]?\s*(R\$\s*)?[-−]?\s*\d[\d.]*,\d{2}$/;
-  const mv=nu?corrido.match(/vencimento:?\s*(\d{2}) ([A-Z]{3}) (\d{4})/i):corrido.match(/vencimento:?\s*(\d{2})\/(\d{2})\/(\d{4})/i);
-  const mt=nu?corrido.match(/no valor de\s*R\$\s*([\d.]+,\d{2})/i):corrido.match(ita?/total desta fatura\s*([\d.]+,\d{2})/i:/total geral dos lan[cç]amentos\s*([\d.]+,\d{2})/i);
+  const mv=nu?corrido.match(/vencimento:?\s*(\d{2}) ([A-Z]{3}) (\d{4})/i):corrido.match(car?/vencimento[^\d\/]*(?:R\$\s*[\d.,]+\s*)?(\d{2})\/(\d{2})\/(\d{4})/i:/vencimento:?\s*(\d{2})\/(\d{2})\/(\d{4})/i);
+  const mt=nu?corrido.match(/no valor de\s*R\$\s*([\d.]+,\d{2})/i):corrido.match(car?/total da fatura atual:?\s*([-−]?\s*R\$\s*[-−]?[\d.]+,\d{2}\s*[-−]?)/i:ita?/total desta fatura\s*([\d.]+,\d{2})/i:/total geral dos lan[cç]amentos\s*([\d.]+,\d{2})/i);
   if(!mv||!mt)throw new Error('não achei o vencimento ou o total da fatura');
   const mesV=nu?MES_ABREV.indexOf(mv[2].toUpperCase())+1:+mv[2],anoV=+mv[3];
   if(!mesV)throw new Error('não entendi o vencimento da fatura');
-  const venc=`${mv[1]}/${pad(mesV)}/${anoV}`,total=din(mt[1]);
-  const li=ita?lerItau(pags):null;
+  const venc=`${mv[1]}/${pad(mesV)}/${anoV}`;let total=car?extNumero(mt[1].replace(/[-−]/g,''))*(/[-−]/.test(mt[1])?-1:1):din(mt[1]);
+  const li=ita?lerItau(pags):car?lerCarrefour(pags):null;
   const titular=li?li.titular:(corrido.match(/Ol[aá],\s*([^.!\n]+)/)||[])[1]?.trim()||'';
-  const itens=li?li.itens.map(i=>({...i,data:`${i.dia}/${pad(i.mes)}/${i.mes>mesV?anoV-1:anoV}`})):[];let pagos=li?li.pagos:0;
+  const itens=li?li.itens.map(i=>({...i,data:`${i.dia}/${pad(i.mes)}/${i.mes>mesV||(i.mes===mesV&&+i.dia>+mv[1])?anoV-1:anoV}`})):[];let pagos=li?li.pagos:0;
   if(!li)pags.forEach(p=>{
     const meio=Math.max(...p.map(i=>i.x2))/2;
     // o PicPay usa duas colunas por página
@@ -1693,9 +1720,17 @@ function faturaParaMovs(pags,banco){
     }));
   });
   // fatura anterior que não foi paga inteira também entra no total
-  let resto=0;const ma=corrido.match(/fatura anterior\s*(?:R\$\s*)?([\d.]+,\d{2})/i);
+  let resto=0;const ma=corrido.match(/fatura anterior:?\s*(?:R\$\s*)?([\d.]+,\d{2})/i);
   const soma=itens.reduce((s,i)=>s+i.v,0),eq=(a,b)=>Math.abs(a-b)<0.015;
-  if(!eq(soma,total)&&ma&&eq(din(ma[1])+pagos+soma,total))resto=din(ma[1])+pagos;
+  let quitada=false;
+  if(car){
+    // o total impresso já desconta o que foi pago antes do vencimento, então confere pelo resumo inteiro
+    const mdb=corrido.match(/d[eé]bitos:?\s*R\$\s*([\d.]+,\d{2})/i),deb=itens.reduce((s,i)=>s+Math.max(0,i.v),0);
+    if(!ma||!mdb)throw new Error('não achei o resumo da fatura');
+    if(!eq(din(ma[1])+pagos+soma,total)||!eq(deb,din(mdb[1])))throw new Error(`a soma das compras não bate com o resumo da fatura (diferença de ${fmt(Math.abs(deb-din(mdb[1]))>0.015?deb-din(mdb[1]):din(ma[1])+pagos+soma-total)})`);
+    resto=Math.max(0,total-soma);quitada=total<0.015&&soma>0;total=Math.round(soma*100)/100;
+  }
+  else if(!eq(soma,total)&&ma&&eq(din(ma[1])+pagos+soma,total))resto=din(ma[1])+pagos;
   else if(!eq(soma,total))throw new Error(`a soma das compras não bate com o total da fatura (diferença de ${fmt(soma-total)})`);
   // estorno do mesmo valor anula a compra
   let anulados=0;
@@ -1708,10 +1743,10 @@ function faturaParaMovs(pags,banco){
     const base=['fat',banco,venc,i.data,normTxt(i.desc),i.v.toFixed(2)].join('|');
     vistos[base]=(vistos[base]||0)+1;
     // na fatura, compra é positiva; no app, gasto é negativo
-    return{impId:base+(vistos[base]>1?'|'+vistos[base]:''),data:i.v<0?venc:i.data,desc:i.desc,v:-i.v,hora:null,venc,parc:i.parc?{...i.parc,b:banco}:null,dica:i.dica};
+    return{impId:base+(vistos[base]>1?'|'+vistos[base]:''),data:i.v<0?venc:i.data,desc:i.desc,v:-i.v,hora:null,venc,parc:i.parc?{...i.parc,b:banco}:null,dica:i.dica,quitada};
   });
   const dobro=Object.keys(vistos).filter(k=>vistos[k]>1).map(k=>{const m=movs.find(z=>z.impId===k);return m.v<0&&!m.parc?{desc:m.desc,data:m.data,v:-m.v,n:vistos[k]}:null;}).filter(Boolean);
-  return{movs,invalidas:0,confere:true,saldo:null,fatura:{banco,titular,venc,total,anulados,resto,dobro}};
+  return{movs,invalidas:0,confere:true,saldo:null,fatura:{banco,titular,venc,total,anulados,resto,dobro,quitada}};
 }
 // lê qualquer arquivo aceito: extrato (PDF ou CSV) ou fatura (PDF)
 async function lerArquivoBanco(buf){
@@ -1756,7 +1791,7 @@ async function lerExtratos(event){
     }catch(e){erros.push(f.name+': '+e.message);}
   }
   event.target.value='';
-  if(!lidos.length){if(files.length)alert('Nada foi importado.\n\n'+erros.join('\n')+'\n\nUse o extrato do Mercado Pago (PDF ou CSV) ou a fatura do Nubank, do PicPay ou do Itaú (PDF), sem alterar o arquivo.');return;}
+  if(!lidos.length){if(files.length)alert('Nada foi importado.\n\n'+erros.join('\n')+'\n\nUse o extrato do Mercado Pago (PDF ou CSV) ou a fatura do Nubank, do PicPay, do Itaú ou do Carrefour (PDF), sem alterar o arquivo.');return;}
   prepararExtrato(lidos,erros);
 }
 function prepararExtrato(lidos,erros){
@@ -1781,7 +1816,8 @@ function prepararExtrato(lidos,erros){
     (g[kg]=g[kg]||{k,tipo:m.tipo,desc:m.desc,parc:!!m.parc,movs:[]}).movs.push(m);
   });
   const grupos=Object.values(g);
-  grupos.forEach(x=>{x.tot=x.movs.reduce((s,m)=>s+m.valor,0);x.cat=extSugerir(x.tipo,x.desc,x.k);if(x.cat===EXT_REVISAR&&x.tipo==='gasto')x.cat=catDoRamo(x.movs[0].dica)||x.cat;});
+  grupos.forEach(x=>{x.tot=x.movs.reduce((s,m)=>s+m.valor,0);x.cat=extSugerir(x.tipo,x.desc,x.k);if(x.cat===EXT_REVISAR&&x.tipo==='gasto')x.cat=catDoRamo(x.movs[0].dica)||x.cat;
+    else if(x.cat===EXT_REVISAR&&x.movs[0].venc)x.cat=getCatsEntrada().find(isCatReemb)||'Reembolso';}); // crédito na fatura é desconto, não renda
   const ord=x=>x.cat===EXT_REVISAR?0:x.cat===EXT_IGNORAR?2:1;
   grupos.sort((a,b)=>ord(a)-ord(b)||b.tot-a.tot);
   extImp={lidos,erros,movs,grupos,repetidos,saldo};
@@ -1795,13 +1831,14 @@ function extOpcoes(g){
   return cats.map(c=>`<option value="${esc(c)}"${c===g.cat?' selected':''}>${c===EXT_REVISAR?(g.parc?'Escolher depois':'Perguntar um por um'):esc(c)}</option>`).join('')+
     `<option value="${EXT_NOVA}">+ Nova categoria...</option><option value="${EXT_IGNORAR}"${g.cat===EXT_IGNORAR?' selected':''}>Não importar</option>`;
 }
+function titularOk(t){const k=n=>{const p=normTxt(n).split(' ');return p[0]+' '+p[p.length-1];};return(prefs.titularesOk||[]).some(o=>k(o)===k(t));}
 function renderExtrato(){
   const e=extImp,ds=e.movs.map(m=>strToDate(m.data)).sort((a,b)=>a-b),f=d=>d.toLocaleDateString('pt-BR');
   document.getElementById('ext-sub').innerHTML=`${e.movs.length} movimento${e.movs.length===1?'':'s'} novo${e.movs.length===1?'':'s'}, de ${f(ds[0])} a ${f(ds[ds.length-1])}. Confira a categoria de cada grupo. O que ficar em "Perguntar um por um" o app pergunta depois de importar.`;
   const av=[],fats=e.lidos.filter(a=>a.fatura),ruins=e.lidos.filter(a=>a.confere===false),ok=e.lidos.filter(a=>a.confere===true&&!a.fatura),inv=e.lidos.reduce((s,a)=>s+a.invalidas,0);
   const caixa=(t,c)=>`<div class="hint-box" style="background:var(--${c}-bg);">${t}</div>`;
-  fats.forEach(({fatura:x})=>av.push(caixa(`✓ Fatura ${NOME_BANCO[x.banco]}, vence ${x.venc}: <strong>${fmt(x.total)}</strong>. A soma das compras bate.${x.anulados?`<br>${x.anulados} compra${x.anulados===1?' estornada ficou':'s estornadas ficaram'} de fora, porque o dinheiro voltou.`:''}${x.resto>0.01?`<br>${fmt(x.resto)} são da fatura anterior e não entram como compra nova.`:''}`,'green')));
-  const eu=normTxt(usuarioAtual.nome).split(' ')[0],outros=Object.values(Object.fromEntries(fats.map(a=>a.fatura.titular).filter(t=>t&&normTxt(t).split(' ')[0]!==eu&&!(prefs.titularesOk||[]).includes(normTxt(t))).sort((a,b)=>a.length-b.length).map(t=>[normTxt(t).split(' ')[0],t])));
+  fats.forEach(({fatura:x})=>av.push(caixa(`✓ Fatura ${NOME_BANCO[x.banco]}, vence ${x.venc}: <strong>${fmt(x.total)}</strong>. A soma das compras bate.${x.quitada?'<br>Ela mostra R$ 0,00 a pagar porque já foi paga. As compras contam do mesmo jeito.':''}${x.anulados?`<br>${x.anulados} compra${x.anulados===1?' estornada ficou':'s estornadas ficaram'} de fora, porque o dinheiro voltou.`:''}${x.resto>0.01?`<br>${fmt(x.resto)} são da fatura anterior e não entram como compra nova.`:''}`,'green')));
+  const eu=normTxt(usuarioAtual.nome).split(' ')[0],outros=Object.values(Object.fromEntries(fats.map(a=>a.fatura.titular).filter(t=>t&&normTxt(t).split(' ')[0]!==eu&&!titularOk(t)).sort((a,b)=>a.length-b.length).map(t=>[normTxt(t).split(' ')[0],t])));
   if(outros.length)av.push(caixa(`⚠️ Fatura em nome de <strong>${outros.map(esc).join(', ')}</strong>, mas você está no usuário <strong>${esc(usuarioAtual.nome)}</strong>. Se não for aqui, cancele e troque de usuário. Se for, pode importar: não vou perguntar de novo para esse nome.`,'amber'));
   fats.forEach(({fatura:x})=>{
     x.dobro.forEach(d=>av.push(caixa(`⚠️ <strong>${esc(d.desc)}</strong> aparece ${d.n} vezes na fatura, no mesmo dia (${d.data}) e com o mesmo valor (${fmt(d.v)}). Se foi uma compra só, pode ser cobrança em dobro: confira com o banco.`,'amber')));
@@ -1859,10 +1896,10 @@ function confirmarExtrato(){
     if(g.cat!==EXT_IGNORAR){const l=listaCats(g.tipo);if(!l.includes(g.cat))l.push(g.cat);}
   });
   aplicarSaldoExtrato(extImp.saldo);
-  extImp.lidos.forEach(a=>{const t=a.fatura?.titular&&normTxt(a.fatura.titular);if(t&&normTxt(usuarioAtual.nome).split(' ')[0]!==t.split(' ')[0]&&!(prefs.titularesOk||[]).includes(t))(prefs.titularesOk=prefs.titularesOk||[]).push(t);});
+  extImp.lidos.forEach(a=>{const t=a.fatura?.titular&&normTxt(a.fatura.titular);if(t&&normTxt(usuarioAtual.nome).split(' ')[0]!==t.split(' ')[0]&&!titularOk(t))(prefs.titularesOk=prefs.titularesOk||[]).push(t);});
   const id0=Date.now()*1000;
   const hj=strToDate(todayStr());let nParc=0;
-  s.forEach(({m,cat},i)=>m.parc?(nParc++,importarParcela(m,cat,id0+i)):dados.push({id:id0+i,tipo:m.tipo,valor:m.valor,desc:m.desc,cat,data:m.data,dataPgto:m.venc&&m.tipo==='gasto'?m.venc:null,cluster:null,pago:!(m.venc&&m.tipo==='gasto'&&strToDate(m.venc)>hj),impId:m.impId,...(m.hora?{hora:m.hora}:{})}));
+  s.forEach(({m,cat},i)=>m.parc?(nParc++,importarParcela(m,cat,id0+i)):dados.push({id:id0+i,tipo:m.tipo,valor:m.valor,desc:m.desc,cat,data:m.data,dataPgto:m.venc&&m.tipo==='gasto'?m.venc:null,cluster:null,pago:!(m.venc&&m.tipo==='gasto'&&!m.quitada&&strToDate(m.venc)>hj),impId:m.impId,...(m.hora?{hora:m.hora}:{})}));
   persistirUsuario();refreshCatSelects();save();
   fecharExtrato();populateMes();renderResumoDia();
   switchTab('historico');
